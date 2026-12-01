@@ -1,6 +1,6 @@
 import { API_URL } from "../../services/apiServices";
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 
 import type { IndividuosResponse } from "../../types/individuoTypes";
 import { getIndividuos } from "../../services/individuoService";
@@ -11,6 +11,7 @@ import {
   CaretUpIcon,
   CircleNotchIcon,
   PlusIcon,
+  WarningIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import type { RegioesResponse } from "../../types/regiaoTypes";
@@ -383,6 +384,18 @@ export default function AddEventoPage() {
 
         <h1>EVENTO :: ADICIONAR</h1>
       </header>
+
+      {(regioes.length == 0 || individuos.length == 0) && (
+          <section className="add-warning">
+              <WarningIcon size={32} weight="bold" />
+
+              <p>
+                  Para cadastrar um evento, seus indivíduos e suas regiões devem estar cadastrados.
+                  Se não estiverem, <NavLink to="/individuo/adicionar">cadastre os indivíduos</NavLink> e 
+                  <NavLink to="/regiao/adicionar"> cadastre as regiões</NavLink> antes de continuar.
+              </p>
+          </section>
+      )}
 
       <form className="add-page" onSubmit={handleSubmit}>
         <section>
