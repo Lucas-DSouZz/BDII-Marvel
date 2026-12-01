@@ -1,896 +1,1329 @@
+import { escapeRegex, validOptionalDate, parseDate, validText, validRelationships } from "../utils.js";
+import { validateReferences, insertRelationships } from "../mongoUtils.js";
+import { nextId } from "../mongoUtils.js";
+
 import { Router } from "express";
 
+import {
+    type Document,
+    type Sort
+} from "mongodb";
+
 import { getString, isValidDate } from "../utils.js";
-import { pool } from "../db.js";
+import { db, mongoClient } from "../db.js";
+
+import {
+    TIPOS_ALINHAMENTO,
+    TIPOS_NIVEL_AMEACA,
+    TIPOS_STATUS
+} from "../enums.js";
 
 const router = Router();
 
+// ========================================
+// FUNÇÕES AUXILIARES
+// ========================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// Recuperar o codinome ativo mais recente.
+function activeCodenameLookup(
+    idField: string
+): Document {
+    return {
+        $lookup: {
+            from: "codinome",
+
+            let: {
+                individuoId: idField
+            },
+
+            pipeline: [
+                {
+                    $match: {
+                        dataFim: null,
+
+                        $expr: {
+                            $eq: [
+                                "$idIndividuo",
+                                "$$individuoId"
+                            ]
+                        }
+                    }
+                },
+                {
+                    $addFields: {
+                        dataInicioNula: {
+                            $cond: [
+                                {
+                                    $eq: [
+                                        {
+                                            $ifNull: [
+                                                "$dataInicio",
+                                                null
+                                            ]
+                                        },
+                                        null
+                                    ]
+                                },
+                                1,
+                                0
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: {
+                        dataInicioNula: 1,
+                        dataInicio: -1,
+                        id: -1
+                    }
+                },
+                {
+                    $limit: 1
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        codinome: 1
+                    }
+                }
+            ],
+
+            as: "codinomesAtivos"
+        }
+    };
+}
+
+function activeCodenameField(): Document {
+    return {
+        $ifNull: [
+            {
+                $arrayElemAt: [
+                    "$codinomesAtivos.codinome",
+                    0
+                ]
+            },
+            null
+        ]
+    };
+}
+
+// Consultar relacionamentos comuns.
+async function getRelated(
+    collectionName: string,
+    targetCollection: string,
+    targetField: string,
+    idIndividuo: number,
+    projection: Document
+): Promise<Document[]> {
+    return db.collection(collectionName).aggregate([
+        {
+            $match: {
+                idIndividuo
+            }
+        },
+        {
+            $lookup: {
+                from: targetCollection,
+                localField: targetField,
+                foreignField: "id",
+                as: "relacionado"
+            }
+        },
+        {
+            $unwind: "$relacionado"
+        },
+        {
+            $project: {
+                _id: 0,
+                id: "$relacionado.id",
+                nome: "$relacionado.nome",
+                ...projection
+            }
+        },
+        {
+            $sort: { nome: 1 }
+        }
+    ]).toArray();
+}
+
+// Consultar aliados e inimigos nos dois sentidos.
+async function getSocialRelationships(
+    collectionName: string,
+    idIndividuo: number
+): Promise<Document[]> {
+    return db.collection(collectionName).aggregate([
+        {
+            $match: {
+                $or: [
+                    { idIndividuo1: idIndividuo },
+                    { idIndividuo2: idIndividuo }
+                ]
+            }
+        },
+        {
+            $addFields: {
+                outroId: {
+                    $cond: [
+                        {
+                            $eq: [
+                                "$idIndividuo1",
+                                idIndividuo
+                            ]
+                        },
+                        "$idIndividuo2",
+                        "$idIndividuo1"
+                    ]
+                }
+            }
+        },
+        {
+            $lookup: {
+                from: "individuo",
+                localField: "outroId",
+                foreignField: "id",
+                as: "individuo"
+            }
+        },
+        {
+            $unwind: "$individuo"
+        },
+
+        activeCodenameLookup("$individuo.id"),
+
+        {
+            $project: {
+                _id: 0,
+                id: "$individuo.id",
+                nome: "$individuo.nome",
+                realidade: "$individuo.realidade",
+                nivel_ameaca: "$individuo.nivelAmeaca",
+                alinhamento: "$individuo.alinhamento",
+                status: "$individuo.status",
+
+                url_imagem: {
+                    $ifNull: [
+                        "$individuo.urlImagem",
+                        null
+                    ]
+                },
+
+                codinome: activeCodenameField()
+            }
+        },
+        {
+            $sort: { nome: 1 }
+        }
+    ]).toArray();
+}
+
+// ========================================
+// LISTAGEM DE INDIVÍDUOS
+// ========================================
+
 router.get("/", async (req, res) => {
     try {
-        const alinhamento = getString(req.query.alinhamento);
-        const direcao = getString(req.query.direcao) ?? "ASC";
-        const nascimentoDe = getString(req.query.nascimentoDe);
-        const nascimentoAte = getString(req.query.nascimentoAte);
-        const nivelAmeaca = getString(req.query.nivelAmeaca);
-        const ordenarPor = getString(req.query.ordenarPor) ?? "nome";
+        const alinhamento =
+            getString(req.query.alinhamento);
+
+        const direcao =
+            getString(req.query.direcao) ?? "ASC";
+
+        const nascimentoDe =
+            getString(req.query.nascimentoDe);
+
+        const nascimentoAte =
+            getString(req.query.nascimentoAte);
+
+        const nivelAmeaca =
+            getString(req.query.nivelAmeaca);
+
+        const ordenarPor =
+            getString(req.query.ordenarPor) ?? "nome";
+
         const q = getString(req.query.q);
-        const realidade = getString(req.query.realidade);
-        const status = getString(req.query.status);
 
+        const realidade =
+            getString(req.query.realidade);
 
-        const sortColumns : Record<string, string> = {
-            alinhamento: "i.alinhamento",
-            codinome: "c.codinome",
-            nascimento: "i.data_nascimento",
-            nivel_ameaca: "i.nivel_ameaca",
-            nome: "i.nome",
-            realidade: "i.realidade",
-            status: "i.status"
+        const status =
+            getString(req.query.status);
+
+        const sortColumns: Record<string, string> = {
+            alinhamento: "alinhamentoOrdem",
+            codinome: "codinomeAtivo",
+            nascimento: "dataNascimento",
+            nivel_ameaca: "nivelAmeacaOrdem",
+            nome: "nome",
+            realidade: "realidade",
+            status: "statusOrdem"
         };
 
         if (
-            !Object.hasOwn(sortColumns, ordenarPor)
-            || !["ASC", "DESC"].includes(direcao)
+            !Object.hasOwn(sortColumns, ordenarPor) ||
+            !["ASC", "DESC"].includes(direcao)
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid sorting parameters."
             });
-
-            return;
         }
 
-        const sortColumn = sortColumns[ordenarPor];
+        const limit = Number(
+            getString(req.query.limit) ?? 20
+        );
 
-
-        const rawLimit = getString(req.query.limit);
-        const rawOffset = getString(req.query.offset);
-
-        const limit = rawLimit === undefined
-            ? 20
-            : Number(rawLimit);
-        
-        const offset = rawOffset === undefined
-            ? 0
-            : Number(rawOffset);
+        const offset = Number(
+            getString(req.query.offset) ?? 0
+        );
 
         if (
-            !Number.isInteger(limit)
-            || !Number.isInteger(offset)
-            || limit < 1
-            || limit > 100
-            || offset < 0
+            !Number.isInteger(limit) ||
+            !Number.isInteger(offset) ||
+            limit < 1 ||
+            limit > 100 ||
+            offset < 0
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid pagination parameters."
             });
-
-            return;
         }
 
+        if (
+            (nascimentoDe && !isValidDate(nascimentoDe)) ||
+            (nascimentoAte && !isValidDate(nascimentoAte)) ||
+            (
+                nascimentoDe &&
+                nascimentoAte &&
+                nascimentoDe > nascimentoAte
+            )
+        ) {
+            return res.status(400).json({
+                message: "Invalid birth date parameters."
+            });
+        }
 
-        const booleanFilters = [
-            ["humano", "i.humano"],
-            ["mutante", "i.mutante"],
-            ["alienigena", "i.alienigena"],
-            ["sintetico", "i.sintetico"]
+        const filter: Document = {};
+
+        if (alinhamento) {
+            filter.alinhamento = alinhamento;
+        }
+
+        if (nivelAmeaca) {
+            filter.nivelAmeaca = nivelAmeaca;
+        }
+
+        if (realidade) {
+            filter.realidade = realidade;
+        }
+
+        if (status) {
+            filter.status = status;
+        }
+
+        if (nascimentoDe || nascimentoAte) {
+            filter.dataNascimento = {};
+
+            if (nascimentoDe) {
+                filter.dataNascimento.$gte =
+                    new Date(nascimentoDe);
+            }
+
+            if (nascimentoAte) {
+                filter.dataNascimento.$lte =
+                    new Date(nascimentoAte);
+            }
+        }
+
+        // Pesquisa pelo nome ou qualquer codinome.
+        if (q) {
+            const regex = {
+                $regex: escapeRegex(q),
+                $options: "i"
+            };
+
+            const idsCodinomes = await db
+                .collection("codinome")
+                .distinct(
+                    "idIndividuo",
+                    { codinome: regex }
+                );
+
+            filter.$or = [
+                { nome: regex },
+                { id: { $in: idsCodinomes } }
+            ];
+        }
+
+        const bioFields = [
+            "humano",
+            "mutante",
+            "alienigena",
+            "sintetico"
         ] as const;
 
-        const selectedBioFilters = booleanFilters.filter(
-            ([key]) => req.query[key] === "true"
+        const selectedBioFilters = bioFields.filter(
+            field => req.query[field] === "true"
         );
 
-
-        if (
-            (nascimentoDe && !isValidDate(nascimentoDe))
-            || (nascimentoAte && !isValidDate(nascimentoAte))
-        ) {
-            res.status(400).json({
-                message: "Invalid birth date parameter."
-            });
-        }
-
-        if (
-            nascimentoDe && nascimentoAte
-            && nascimentoDe > nascimentoAte
-        ) {
-            res.status(400).json({
-                message: "Invalid foundation date parameters."
-            });
-        }
-
-
-        const values : unknown[] = [];
-        const conditions : string[] = [];
-
-        function addCondition(
-            sql : (placeholder : string) => string,
-            value : unknown
-        ) {
-            values.push(value);
-            conditions.push(sql(`$${values.length}`));
-        }
-
-        if (q)
-            addCondition(
-                (p) => `
-                    (
-                        i.nome ILIKE ${p}
-                        OR EXISTS (
-                            SELECT 1
-                            FROM codinome c
-                            WHERE c.id_individuo = i.id
-                                AND c.codinome ILIKE ${p}
-                        )
-                    )
-                `,
-                `%${q}%`
-            );
-
-        if (alinhamento)
-            addCondition(
-                (p) => `i.alinhamento::text = ${p}`,
-                alinhamento
-            );
-
-        if (nascimentoDe)
-            addCondition(
-                (p) => `e.data_nascimento >= ${p}::date`,
-                nascimentoDe
-            );
-
-        if (nascimentoAte)
-            addCondition(
-                (p) => `e.data_nascimento <= ${p}::date`,
-                nascimentoAte
-            );
-
-        if (nivelAmeaca)
-            addCondition(
-                (p) => `i.nivel_ameaca::text = ${p}`,
-                nivelAmeaca
-            );
-        
-        if (realidade)
-            addCondition(
-                (p) => `i.realidade = ${p}`,
-                realidade
-            );
-
-        if (status)
-            addCondition(
-                (p) => `i.status::text = ${p}`,
-                status
-            );
-
-        let bioOrder = "";
-
+        // Pelo menos uma classificação selecionada.
         if (selectedBioFilters.length > 0) {
-            const bioConditions = selectedBioFilters.map(
-                ([, column]) => `${column} = TRUE`
-            );
-
-            conditions.push(
-                `(${bioConditions.join(" OR ")})`
-            );
-
-            bioOrder = `
-                CASE
-                    WHEN ${bioConditions.join(" AND ")}
-                    THEN 0
-                    ELSE 1
-                END,
-            `;
+            filter.$and = [
+                {
+                    $or: selectedBioFilters.map(
+                        field => ({ [field]: true })
+                    )
+                }
+            ];
         }
-        
-        const where = conditions.length > 0
-            ? `WHERE ${conditions.join(" AND ")}`
-            : ""
-        ;
 
-        const filterValues = [...values];
+        const sortColumn = sortColumns[ordenarPor]!;
 
+        const direction: 1 | -1 =
+            direcao === "ASC" ? 1 : -1;
 
-        const count = await pool.query(
-            `
-                SELECT COUNT(*) AS total
-                FROM individuo i
-                ${where}
-            `,
-            filterValues
-        );
+        const sort: Sort = {
+            bioOrder: 1,
+            campoNulo: 1,
+            [sortColumn]: direction,
+            id: 1
+        };
 
+        const collection = db.collection("individuo");
 
-        values.push(limit + 1);
-        const limitPlaceholder = `$${values.length}`;
+        const total = await collection
+            .countDocuments(filter);
 
-        values.push(offset);
-        const offsetPlaceholder = `$${values.length}`;
+        const results = await collection.aggregate([
+            {
+                $match: filter
+            },
 
+            activeCodenameLookup("$id"),
 
-        const result = await pool.query(
-            `
-                SELECT
-                    i.id,
-                    i.alinhamento::text AS alinhamento,
-                    i.nivel_ameaca::text AS nivel_ameaca,
-                    i.nome,
-                    i.realidade,
-                    i.status::text AS status,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo i
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = i.id
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                ${where}
-                ORDER BY ${bioOrder} ${sortColumn} ${direcao} NULLS LAST, i.id ASC
-                LIMIT ${limitPlaceholder}
-                OFFSET ${offsetPlaceholder}
-            `,
-            values
-        );
+            {
+                $addFields: {
+                    codinomeAtivo:
+                        activeCodenameField(),
 
-        const hasMore = result.rows.length > limit;
-        const items = result.rows.slice(0, limit);
+                    alinhamentoOrdem: {
+                        $indexOfArray: [
+                            [...TIPOS_ALINHAMENTO],
+                            "$alinhamento"
+                        ]
+                    },
 
+                    nivelAmeacaOrdem: {
+                        $indexOfArray: [
+                            [...TIPOS_NIVEL_AMEACA],
+                            "$nivelAmeaca"
+                        ]
+                    },
 
-        res.json({
-            items,
-            total : Number(count.rows[0].total),
+                    statusOrdem: {
+                        $indexOfArray: [
+                            [...TIPOS_STATUS],
+                            "$status"
+                        ]
+                    },
+
+                    // Priorizar quem atende a todos
+                    // os filtros biológicos.
+                    bioOrder:
+                        selectedBioFilters.length > 0
+                            ? {
+                                $cond: [
+                                    {
+                                        $and:
+                                            selectedBioFilters.map(
+                                                field => ({
+                                                    $eq: [
+                                                        `$${field}`,
+                                                        true
+                                                    ]
+                                                })
+                                            )
+                                    },
+                                    0,
+                                    1
+                                ]
+                            }
+                            : { $literal: 0 }
+                }
+            },
+            {
+                $addFields: {
+                    campoNulo: {
+                        $cond: [
+                            {
+                                $eq: [
+                                    {
+                                        $ifNull: [
+                                            `$${sortColumn}`,
+                                            null
+                                        ]
+                                    },
+                                    null
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $sort: sort
+            },
+            {
+                $skip: offset
+            },
+            {
+                $limit: limit + 1
+            },
+            {
+                $project: {
+                    _id: 0,
+                    id: 1,
+                    nome: 1,
+                    realidade: 1,
+                    alinhamento: 1,
+                    status: 1,
+                    nivel_ameaca: "$nivelAmeaca",
+                    codinome: "$codinomeAtivo",
+
+                    url_imagem: {
+                        $ifNull: ["$urlImagem", null]
+                    }
+                }
+            }
+        ]).toArray();
+
+        return res.json({
+            items: results.slice(0, limit),
+            total,
             limit,
             offset,
-            hasMore
+            hasMore: results.length > limit
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// CADASTRO DE INDIVÍDUOS
+// ========================================
+
 router.post("/", async (req, res) => {
-    const client = await pool.connect();
+    const {
+        nome,
+        realidade,
+        nivel_ameaca,
+        alinhamento,
+        status,
+        data_nascimento,
+        url_imagem,
 
-    try {
-        const {
-            nome,
-            realidade,
-            nivel_ameaca,
-            alinhamento,
-            status,
-            data_nascimento,
-            url_imagem,
+        humano,
+        documento,
+        pais,
 
+        mutante,
+        fator_gatilho,
+        descricao_mutacao,
+
+        alienigena,
+        especie,
+        planeta_nativo,
+
+        sintetico,
+        fabricante,
+        material,
+
+        codinomes,
+        habilidades,
+        equipamentos,
+        equipes,
+        regioes,
+        eventos,
+        aliados,
+        inimigos
+    } = req.body ?? {};
+
+    if (
+        !validText(nome) ||
+        !validText(realidade) ||
+        !nivel_ameaca ||
+        !alinhamento ||
+        !status
+    ) {
+        return res.status(400).json({
+            message: "Missing required fields."
+        });
+    }
+
+    if (
+        !TIPOS_ALINHAMENTO.some(
+            value => value === alinhamento
+        ) ||
+
+        !TIPOS_NIVEL_AMEACA.some(
+            value => value === nivel_ameaca
+        ) ||
+
+        !TIPOS_STATUS.some(
+            value => value === status
+        )
+    ) {
+        return res.status(400).json({
+            message: "Invalid enum values."
+        });
+    }
+
+    if (!validOptionalDate(data_nascimento)) {
+        return res.status(400).json({
+            message: "Invalid birth date."
+        });
+    }
+
+    if (
+        [
             humano,
+            mutante,
+            alienigena,
+            sintetico
+        ].some(value =>
+            value != null &&
+            typeof value !== "boolean"
+        )
+    ) {
+        return res.status(400).json({
+            message: "Invalid biological classification."
+        });
+    }
+
+    if (
+        [
+            url_imagem,
             documento,
             pais,
-
-            mutante,
             fator_gatilho,
             descricao_mutacao,
-
-            alienigena,
             especie,
             planeta_nativo,
-
-            sintetico,
             fabricante,
-            material,
-            
-            codinomes,
-            habilidades,
-            equipamentos,
-            equipes,
-            regioes,
-            eventos,
-            aliados,
-            inimigos
-        } = req.body;
-
-        if (
-            typeof nome !== "string" || !nome.trim()
-            || typeof realidade !== "string" || !realidade.trim()
-            || !nivel_ameaca 
-            || !alinhamento
-            || !status
+            material
+        ].some(value =>
+            value != null &&
+            typeof value !== "string"
         )
-            return res.status(400).json({
-                message: "Missing required fields."
-            });
+    ) {
+        return res.status(400).json({
+            message: "Invalid individual attributes."
+        });
+    }
 
+    if (
+        !Array.isArray(codinomes) ||
+        !Array.isArray(equipes) ||
+        !Array.isArray(eventos) ||
+        !validRelationships(habilidades) ||
+        !validRelationships(equipamentos) ||
+        !validRelationships(regioes) ||
+        !validRelationships(aliados) ||
+        !validRelationships(inimigos)
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship data."
+        });
+    }
+
+    for (const c of codinomes) {
         if (
-            !Array.isArray(codinomes)
-            || !Array.isArray(habilidades)
-            || !Array.isArray(equipamentos)
-            || !Array.isArray(equipes)
-            || !Array.isArray(regioes)
-            || !Array.isArray(eventos)
-            || !Array.isArray(aliados)
-            || !Array.isArray(inimigos)
-        )
+            !c ||
+            !validText(c.codinome) ||
+            !validOptionalDate(c.data_inicio) ||
+            !validOptionalDate(c.data_fim)
+        ) {
             return res.status(400).json({
-                message: "Invalid relationship data."
+                message: "Invalid codename."
             });
+        }
+    }
 
-        await client.query("BEGIN");
+    for (const e of equipes) {
+        if (
+            !e ||
+            !Number.isSafeInteger(e.id) ||
+            e.id <= 0 ||
+            !validText(e.papel) ||
+            !validOptionalDate(e.data_entrada) ||
+            !validOptionalDate(e.data_saida)
+        ) {
+            return res.status(400).json({
+                message: "Invalid team."
+            });
+        }
+    }
 
-        const individuoRes = await client.query(
-            `
-                INSERT INTO individuo (
-                    nome,
-                    realidade,
-                    nivel_ameaca,
+    for (const e of eventos) {
+        if (
+            !e ||
+            !Number.isSafeInteger(e.id) ||
+            e.id <= 0 ||
+            !validText(e.papel) ||
+            !validText(e.resultado_individual)
+        ) {
+            return res.status(400).json({
+                message: "Invalid event."
+            });
+        }
+    }
+
+    const idsEquipes = equipes.map(e => e.id);
+    const idsEventos = eventos.map(e => e.id);
+
+    if (
+        new Set(idsEquipes).size !== idsEquipes.length ||
+        new Set(idsEventos).size !== idsEventos.length ||
+
+        new Set(
+            codinomes.map(c => c.codinome.trim())
+        ).size !== codinomes.length
+    ) {
+        return res.status(400).json({
+            message: "Duplicate relationships."
+        });
+    }
+
+    const session = mongoClient.startSession();
+
+    try {
+        let idIndividuo = 0;
+
+        await session.withTransaction(async () => {
+
+            // Validar todos os registros referenciados.
+
+            await validateReferences(
+                "habilidade",
+                habilidades.map(h => h.id),
+                session
+            );
+
+            await validateReferences(
+                "equipamento",
+                equipamentos.map(e => e.id),
+                session
+            );
+
+            await validateReferences(
+                "equipe",
+                idsEquipes,
+                session
+            );
+
+            await validateReferences(
+                "regiao",
+                regioes.map(r => r.id),
+                session
+            );
+
+            await validateReferences(
+                "evento",
+                idsEventos,
+                session
+            );
+
+            await validateReferences(
+                "individuo",
+                [
+                    ...aliados.map(a => a.id),
+                    ...inimigos.map(i => i.id)
+                ],
+                session
+            );
+
+            idIndividuo = await nextId(
+                "individuo",
+                session
+            );
+
+            // Cadastrar indivíduo.
+
+            await db.collection("individuo").insertOne(
+                {
+                    id: idIndividuo,
+                    nome: nome.trim(),
+                    realidade: realidade.trim(),
+                    nivelAmeaca: nivel_ameaca,
                     alinhamento,
                     status,
-                    data_nascimento,
-                    humano,
-                    mutante,
-                    alienigena,
-                    sintetico,
-                    url_imagem
-                )
-                VALUES (
-                    $1,
-                    $2,
-                    $3::tipo_nivel_ameaca,
-                    $4::tipo_alinhamento,
-                    $5::tipo_status,
-                    $6,
-                    $7,
-                    $8,
-                    $9,
-                    $10,
-                    $11
-                )
-                RETURNING id
-            `,
-            [
-                nome.trim(),
-                realidade.trim(),
-                nivel_ameaca,
-                alinhamento,
-                status,
-                data_nascimento || null,
-                Boolean(humano),
-                Boolean(mutante),
-                Boolean(alienigena),
-                Boolean(sintetico),
-                url_imagem || null
-            ]
-        );
 
-        const idIndividuo = individuoRes.rows[0].id;
+                    dataNascimento:
+                        parseDate(data_nascimento),
 
-        if (humano) {
-            await client.query(
-                `
-                    INSERT INTO humano (
-                        id_individuo,
-                        documento,
-                        pais
-                    )
-                    VALUES ($1, $2, $3)
-                `,
-                [idIndividuo, documento || null, pais || null]
+                    humano: Boolean(humano),
+                    mutante: Boolean(mutante),
+                    alienigena: Boolean(alienigena),
+                    sintetico: Boolean(sintetico),
+
+                    urlImagem: url_imagem || null
+                },
+                { session }
             );
-        }
 
-        if (mutante) {
-            await client.query(
-                `
-                    INSERT INTO mutante (
-                        id_individuo,
-                        fator_gatilho,
-                        descricao_mutacao
-                    )
-                    VALUES ($1, $2, $3)
-                `,
-                [idIndividuo, fator_gatilho || null, descricao_mutacao || null]
-            );
-        }
+            // Classificações biológicas.
 
-        if (alienigena) {
-            await client.query(
-                `
-                    INSERT INTO alienigena (
-                        id_individuo,
-                        especie,
-                        planeta_nativo
-                    )
-                    VALUES ($1, $2, $3)
-                `,
-                [idIndividuo, especie || null, planeta_nativo || null]
-            );
-        }
+            if (humano) {
+                await insertRelationships(
+                    "humano",
+                    [{
+                        idIndividuo,
+                        documento: documento || null,
+                        pais: pais || null
+                    }],
+                    session
+                );
+            }
 
-        if (sintetico) {
-            await client.query(
-                `
-                    INSERT INTO sintetico (
-                        id_individuo,
-                        fabricante,
-                        material
-                    )
-                    VALUES ($1, $2, $3)
-                `,
-                [idIndividuo, fabricante || null, material || null]
-            );
-        }
+            if (mutante) {
+                await insertRelationships(
+                    "mutante",
+                    [{
+                        idIndividuo,
 
-        for (const c of codinomes) {
-            if (
-                typeof c.codinome !== "string"
-                || !c.codinome.trim()
-            )
-                throw new Error("Invalid codename.");
+                        fatorGatilho:
+                            fator_gatilho || null,
 
-            await client.query(
-                `
-                    INSERT INTO codinome (
-                        id_individuo,
-                        codinome,
-                        data_inicio,
-                        data_fim
-                    )
-                    VALUES ($1, $2, $3, $4)
-                `,
-                [
+                        descricaoMutacao:
+                            descricao_mutacao || null
+                    }],
+                    session
+                );
+            }
+
+            if (alienigena) {
+                await insertRelationships(
+                    "alienigena",
+                    [{
+                        idIndividuo,
+                        especie: especie || null,
+
+                        planetaNativo:
+                            planeta_nativo || null
+                    }],
+                    session
+                );
+            }
+
+            if (sintetico) {
+                await insertRelationships(
+                    "sintetico",
+                    [{
+                        idIndividuo,
+                        fabricante: fabricante || null,
+                        material: material || null
+                    }],
+                    session
+                );
+            }
+
+            // Codinomes.
+
+            await insertRelationships(
+                "codinome",
+                codinomes.map(c => ({
                     idIndividuo,
-                    c.codinome.trim(),
-                    c.data_inicio || null,
-                    c.data_fim || null
-                ]
+                    codinome: c.codinome.trim(),
+
+                    dataInicio:
+                        parseDate(c.data_inicio),
+
+                    dataFim:
+                        parseDate(c.data_fim)
+                })),
+                session
             );
-        }
 
-        for (const h of habilidades) {
-            await client.query(
-                `
-                    INSERT INTO individuo_habilidade (
-                        id_individuo,
-                        id_habilidade
-                    )
-                    VALUES ($1, $2)
-                `,
-                [idIndividuo, h.id]
-            );
-        }
+            // Habilidades.
 
-        for (const e of equipamentos) {
-            await client.query(
-                `
-                    INSERT INTO individuo_equipamento (
-                        id_individuo,
-                        id_equipamento
-                    )
-                    VALUES ($1, $2)
-                `,
-                [idIndividuo, e.id]
-            );
-        }
-
-        for (const e of equipes) {
-            if (
-                typeof e.papel !== "string"
-                || !e.papel.trim()
-            )
-                throw new Error("Invalid team.");
-
-            await client.query(
-                `
-                    INSERT INTO individuo_equipe (
-                        id_individuo,
-                        id_equipe,
-                        papel,
-                        data_entrada,
-                        data_saida
-                    )
-                    VALUES ($1, $2, $3, $4, $5)
-                `,
-                [
+            await insertRelationships(
+                "individuoHabilidade",
+                habilidades.map(h => ({
                     idIndividuo,
-                    e.id,
-                    e.papel.trim(),
-                    e.data_entrada || null,
-                    e.data_saida || null
-                ]
+                    idHabilidade: h.id
+                })),
+                session
             );
-        }
 
-        for (const r of regioes) {
-            await client.query(
-                `
-                    INSERT INTO individuo_regiao (
-                        id_individuo,
-                        id_regiao
-                    )
-                    VALUES ($1, $2)
-                `,
-                [idIndividuo, r.id]
-            );
-        }
+            // Equipamentos.
 
-        for (const e of eventos) {
-            if (
-                typeof e.papel !== "string"
-                || !e.papel.trim()
-                || typeof e.resultado_individual !== "string"
-                || !e.resultado_individual.trim()
-            )
-                throw new Error("Invalid event.");
-
-            await client.query(
-                `
-                    INSERT INTO individuo_evento (
-                        id_individuo,
-                        id_evento,
-                        papel,
-                        resultado_individual
-                    )
-                    VALUES ($1, $2, $3, $4)
-                `,
-                [
+            await insertRelationships(
+                "individuoEquipamento",
+                equipamentos.map(e => ({
                     idIndividuo,
-                    e.id,
-                    e.papel.trim(),
-                    e.resultado_individual.trim()
-                ]
+                    idEquipamento: e.id
+                })),
+                session
             );
-        }
 
-        for (const a of aliados) {
-            await client.query(
-                `
-                    INSERT INTO aliados (
-                        id_individuo1,
-                        id_individuo2
-                    )
-                    VALUES ($1, $2)
-                `,
-                [idIndividuo, a.id]
+            // Equipes.
+
+            await insertRelationships(
+                "individuoEquipe",
+                equipes.map(e => ({
+                    idIndividuo,
+                    idEquipe: e.id,
+                    papel: e.papel.trim(),
+
+                    dataEntrada:
+                        parseDate(e.data_entrada),
+
+                    dataSaida:
+                        parseDate(e.data_saida)
+                })),
+                session
             );
-        }
 
-        for (const i of inimigos) {
-            await client.query(
-                `
-                    INSERT INTO inimigos (
-                        id_individuo1,
-                        id_individuo2
-                    )
-                    VALUES ($1, $2)
-                `,
-                [idIndividuo, i.id]
+            // Regiões.
+
+            await insertRelationships(
+                "individuoRegiao",
+                regioes.map(r => ({
+                    idIndividuo,
+                    idRegiao: r.id
+                })),
+                session
             );
-        }
 
-        await client.query("COMMIT");
+            // Eventos.
+
+            await insertRelationships(
+                "individuoEvento",
+                eventos.map(e => ({
+                    idIndividuo,
+                    idEvento: e.id,
+                    papel: e.papel.trim(),
+
+                    resultadoIndividual:
+                        e.resultado_individual.trim()
+                })),
+                session
+            );
+
+            // Aliados.
+
+            await insertRelationships(
+                "aliados",
+                aliados.map(a => ({
+                    idIndividuo1: idIndividuo,
+                    idIndividuo2: a.id
+                })),
+                session
+            );
+
+            // Inimigos.
+
+            await insertRelationships(
+                "inimigos",
+                inimigos.map(i => ({
+                    idIndividuo1: idIndividuo,
+                    idIndividuo2: i.id
+                })),
+                session
+            );
+        });
 
         return res.status(201).json({
             id: idIndividuo,
             message: "Individual created."
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error(error);
-        await client.query("ROLLBACK");
+
+        if (
+            error instanceof Error &&
+            error.message.startsWith(
+                "INVALID_REFERENCE:"
+            )
+        ) {
+            return res.status(400).json({
+                message: "Referenced record does not exist."
+            });
+        }
+
+        if (
+            (error as { code?: number }).code === 11000
+        ) {
+            return res.status(409).json({
+                message: "Duplicate record. Please retry."
+            });
+        }
 
         return res.status(500).json({
             message: "Unable to create."
         });
-    }
 
-    finally {
-        client.release();
+    } finally {
+        await session.endSession();
     }
 });
 
+// ========================================
+// FILTROS DE INDIVÍDUOS
+// ========================================
+
 router.get("/filtros", async (_req, res) => {
     try {
-        const [alinhamentos, niveisAmeaca, realidades, status] = await Promise.all([
-            pool.query(`
-                SELECT unnest(enum_range(NULL::tipo_alinhamento))::text AS alinhamento
+        const realidades = await db
+            .collection("individuo")
+            .distinct(
+                "realidade",
+                { realidade: { $ne: null } }
+            );
 
-            `),
-            pool.query(`
-                SELECT unnest(enum_range(NULL::tipo_nivel_ameaca))::text AS nivel
-            `),
-            pool.query(`
-                SELECT DISTINCT realidade
-                FROM individuo
-                WHERE realidade IS NOT NULL
-                ORDER BY realidade ASC
-            `),
-            pool.query(`
-                SELECT unnest(enum_range(NULL::tipo_status))::text AS status
-            `)
-        ]);
+        return res.json({
+            alinhamentos: [...TIPOS_ALINHAMENTO],
+            niveis: [...TIPOS_NIVEL_AMEACA],
 
-        res.json({
-            alinhamentos: alinhamentos.rows.map((row) => row.alinhamento),
-            niveis: niveisAmeaca.rows.map((row) => row.nivel),
-            realidades: realidades.rows.map((row) => row.realidade),
-            status: status.rows.map((row) => row.status)
+            realidades: realidades
+                .filter(value =>
+                    typeof value === "string"
+                )
+                .sort((a, b) =>
+                    a.localeCompare(b, "pt-BR")
+                ),
+
+            status: [...TIPOS_STATUS]
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
+    } catch (error) {
+        console.error("Error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// DETALHES DO INDIVÍDUO
+// ========================================
+
 router.get("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = Number(req.params.id);
 
-        const individuo = await pool.query(
-            `
-                SELECT
-                    i.id,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.alinhamento,
-                    i.status,
-                    i.data_nascimento,
-                    i.humano,
-                    i.mutante,
-                    i.alienigena,
-                    i.sintetico,
-                    i.url_imagem
-                FROM individuo i
-                WHERE i.id = $1
-            `,
-            [id]
-        );
+        if (
+            !Number.isSafeInteger(id) ||
+            id <= 0
+        ) {
+            return res.status(400).json({
+                message: "Invalid ID."
+            });
+        }
 
-        if (individuo.rows.length === 0) {
+        const individuo = await db
+            .collection("individuo")
+            .findOne(
+                { id },
+                {
+                    projection: {
+                        _id: 0
+                    }
+                }
+            );
+
+        if (!individuo) {
             return res.status(404).json({
                 error: "Not found"
             });
         }
 
-        const equipamentos = await pool.query(
-            `
-                SELECT
-                    ie.id_equipamento AS id,
-                    e.nome,
-                    e.tipo,
-                    e.url_imagem
-                FROM individuo_equipamento ie
-                JOIN equipamento e ON e.id = ie.id_equipamento
-                WHERE ie.id_individuo = $1
-                ORDER BY e.nome
-            `,
-            [id]
-        );
+        const [
+            equipamentos,
+            equipes,
+            eventos,
+            habilidades,
+            regioes,
+            aliados,
+            inimigos,
+            codinomes,
+            humano,
+            mutante,
+            alienigena,
+            sintetico
+        ] = await Promise.all([
 
-        const equipes = await pool.query(
-            `
-                SELECT
-                    ie.id_equipe AS id,
-                    ie.papel,
-                    ie.data_entrada,
-                    ie.data_saida,
-                    e.nome,
-                    e.tipo
-                FROM individuo_equipe ie
-                JOIN equipe e ON e.id = ie.id_equipe
-                WHERE ie.id_individuo = $1
-                ORDER BY e.nome
-            `,
-            [id]
-        );
+            // Equipamentos.
 
-        const eventos = await pool.query(
-            `
-                SELECT
-                    ie.id_evento AS id,
-                    ie.papel,
-                    ie.resultado_individual,
-                    e.nome,
-                    e.nivel_ameaca,
-                    e.data_inicio,
-                    e.data_fim
-                FROM individuo_evento ie
-                JOIN evento e ON e.id = ie.id_evento
-                WHERE ie.id_individuo = $1
-                ORDER BY e.nome
-            `,
-            [id]
-        );
+            getRelated(
+                "individuoEquipamento",
+                "equipamento",
+                "idEquipamento",
+                id,
+                {
+                    tipo: {
+                        $ifNull: [
+                            "$relacionado.tipo",
+                            null
+                        ]
+                    },
 
-        const habilidades = await pool.query(
-            `
-                SELECT
-                    ih.id_habilidade AS id,
-                    h.nome,
-                    h.origem
-                FROM individuo_habilidade ih
-                JOIN habilidade h ON h.id = ih.id_habilidade
-                WHERE ih.id_individuo = $1
-                ORDER BY h.nome
-            `,
-            [id]
-        );
+                    url_imagem: {
+                        $ifNull: [
+                            "$relacionado.urlImagem",
+                            null
+                        ]
+                    }
+                }
+            ),
 
-        const regioes = await pool.query(
-            `
-                SELECT
-                    ir.id_regiao AS id,
-                    r.nome,
-                    r.realidade,
-                    r.tipo,
-                    r.url_imagem
-                FROM individuo_regiao ir
-                JOIN regiao r ON r.id = ir.id_regiao
-                WHERE ir.id_individuo = $1
-                ORDER BY r.nome
-            `,
-            [id]
-        );
+            // Equipes.
 
-        const aliados = await pool.query(
-            `
-                SELECT
-                    i.id,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.alinhamento,
-                    i.status,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo i
-                JOIN aliados a 
-                    ON (
-                        a.id_individuo1 = $1
-                        AND i.id = a.id_individuo2
-                    )
-                    OR (
-                        a.id_individuo2 = $1
-                        AND i.id = a.id_individuo1
-                    )
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = i.id
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                ORDER BY i.nome
-            `,
-            [id]
-        );
+            getRelated(
+                "individuoEquipe",
+                "equipe",
+                "idEquipe",
+                id,
+                {
+                    papel: 1,
+                    tipo: "$relacionado.tipo",
 
-        const inimigos = await pool.query(
-            `
-                SELECT
-                    i.id,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.alinhamento,
-                    i.status,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo i
-                JOIN inimigos ini 
-                    ON (
-                        ini.id_individuo1 = $1
-                        AND i.id = ini.id_individuo2
-                    )
-                    OR (
-                        ini.id_individuo2 = $1
-                        AND i.id = ini.id_individuo1
-                    )
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = i.id
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                ORDER BY i.nome
-            `,
-            [id]
-        );
+                    data_entrada: {
+                        $ifNull: [
+                            "$dataEntrada",
+                            null
+                        ]
+                    },
 
-        const codinomes = await pool.query(
-            `
-                SELECT
-                    c.codinome,
-                    c.data_inicio,
-                    c.data_fim
-                FROM codinome c
-                WHERE c.id_individuo = $1
-                ORDER BY c.codinome
-            `,
-            [id]
-        );
+                    data_saida: {
+                        $ifNull: [
+                            "$dataSaida",
+                            null
+                        ]
+                    }
+                }
+            ),
 
-        const humano = await pool.query(
-            `
-                SELECT
-                    h.documento,
-                    h.pais
-                FROM humano h
-                WHERE h.id_individuo = $1
-            `,
-            [id]
-        );
+            // Eventos.
 
-        const mutante = await pool.query(
-            `
-                SELECT
-                    m.fator_gatilho,
-                    m.descricao_mutacao
-                FROM mutante m
-                WHERE m.id_individuo = $1
-            `,
-            [id]
-        );
+            getRelated(
+                "individuoEvento",
+                "evento",
+                "idEvento",
+                id,
+                {
+                    papel: 1,
 
-        const alienigena = await pool.query(
-            `
-                SELECT
-                    a.especie,
-                    a.planeta_nativo
-                FROM alienigena a
-                WHERE a.id_individuo = $1
-            `,
-            [id]
-        );
+                    resultado_individual:
+                        "$resultadoIndividual",
 
-        const sintetico = await pool.query(
-            `
-                SELECT
-                    s.fabricante,
-                    s.material
-                FROM sintetico s
-                WHERE s.id_individuo = $1
-            `,
-            [id]
-        );
+                    nivel_ameaca:
+                        "$relacionado.nivelAmeaca",
 
-        
-        res.json({
-            individuo: individuo.rows[0],
-            equipamentos: equipamentos.rows,
-            equipes: equipes.rows,
-            eventos: eventos.rows,
-            habilidades: habilidades.rows,
-            regioes: regioes.rows,
-            aliados: aliados.rows,
-            inimigos: inimigos.rows,
-            codinomes: codinomes.rows,
-            humano: humano.rows[0],
-            mutante: mutante.rows[0],
-            alienigena: alienigena.rows[0],
-            sintetico: sintetico.rows[0],
+                    data_inicio: {
+                        $ifNull: [
+                            "$relacionado.dataInicio",
+                            null
+                        ]
+                    },
+
+                    data_fim: {
+                        $ifNull: [
+                            "$relacionado.dataFim",
+                            null
+                        ]
+                    }
+                }
+            ),
+
+            // Habilidades.
+
+            getRelated(
+                "individuoHabilidade",
+                "habilidade",
+                "idHabilidade",
+                id,
+                {
+                    origem: "$relacionado.origem"
+                }
+            ),
+
+            // Regiões.
+
+            getRelated(
+                "individuoRegiao",
+                "regiao",
+                "idRegiao",
+                id,
+                {
+                    realidade:
+                        "$relacionado.realidade",
+
+                    tipo: "$relacionado.tipo",
+
+                    url_imagem: {
+                        $ifNull: [
+                            "$relacionado.urlImagem",
+                            null
+                        ]
+                    }
+                }
+            ),
+
+            // Aliados e inimigos.
+
+            getSocialRelationships("aliados", id),
+
+            getSocialRelationships("inimigos", id),
+
+            // Histórico de codinomes.
+
+            db.collection("codinome").aggregate([
+                {
+                    $match: {
+                        idIndividuo: id
+                    }
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        codinome: 1,
+
+                        data_inicio: {
+                            $ifNull: [
+                                "$dataInicio",
+                                null
+                            ]
+                        },
+
+                        data_fim: {
+                            $ifNull: [
+                                "$dataFim",
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { codinome: 1 }
+                }
+            ]).toArray(),
+
+            // Classificações biológicas.
+
+            db.collection("humano").findOne(
+                { idIndividuo: id }
+            ),
+
+            db.collection("mutante").findOne(
+                { idIndividuo: id }
+            ),
+
+            db.collection("alienigena").findOne(
+                { idIndividuo: id }
+            ),
+
+            db.collection("sintetico").findOne(
+                { idIndividuo: id }
+            )
+        ]);
+
+        return res.json({
+            individuo: {
+                id: individuo.id,
+                nome: individuo.nome,
+                realidade: individuo.realidade,
+                nivel_ameaca: individuo.nivelAmeaca,
+                alinhamento: individuo.alinhamento,
+                status: individuo.status,
+
+                data_nascimento:
+                    individuo.dataNascimento ?? null,
+
+                humano: individuo.humano,
+                mutante: individuo.mutante,
+                alienigena: individuo.alienigena,
+                sintetico: individuo.sintetico,
+
+                url_imagem:
+                    individuo.urlImagem ?? null
+            },
+
+            equipamentos,
+            equipes,
+            eventos,
+            habilidades,
+            regioes,
+            aliados,
+            inimigos,
+            codinomes,
+
+            humano: humano
+                ? {
+                    documento: humano.documento ?? null,
+                    pais: humano.pais ?? null
+                }
+                : undefined,
+
+            mutante: mutante
+                ? {
+                    fator_gatilho:
+                        mutante.fatorGatilho ?? null,
+
+                    descricao_mutacao:
+                        mutante.descricaoMutacao ?? null
+                }
+                : undefined,
+
+            alienigena: alienigena
+                ? {
+                    especie: alienigena.especie ?? null,
+
+                    planeta_nativo:
+                        alienigena.planetaNativo ?? null
+                }
+                : undefined,
+
+            sintetico: sintetico
+                ? {
+                    fabricante:
+                        sintetico.fabricante ?? null,
+
+                    material:
+                        sintetico.material ?? null
+                }
+                : undefined
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }

@@ -1,399 +1,700 @@
+import { escapeRegex } from "../utils.js";
+import { nextId } from "../mongoUtils.js";
+
 import { Router } from "express";
 
+import {
+    type Document,
+    type Sort
+} from "mongodb";
+
 import { getString } from "../utils.js";
-import { pool } from "../db.js";
+import { db, mongoClient } from "../db.js";
 
 const router = Router();
 
+
+
+
+
+// ========================================
+// LISTAGEM DE REGIÕES
+// ========================================
+
 router.get("/", async (req, res) => {
     try {
-        const direcao = getString(req.query.direcao) ?? "ASC";
-        const ordenarPor = getString(req.query.ordenarPor) ?? "nome";
-        const realidade = getString(req.query.realidade);
+        const direcao =
+            getString(req.query.direcao) ?? "ASC";
+
+        const ordenarPor =
+            getString(req.query.ordenarPor) ?? "nome";
+
+        const realidade =
+            getString(req.query.realidade);
+
         const tipo = getString(req.query.tipo);
         const q = getString(req.query.q);
 
-
-        const sortColumns : Record<string, string> = {
-            nome: "r.nome",
+        const sortColumns: Record<string, string> = {
+            nome: "nome",
             qnt_individuo: "qnt_individuo",
             qnt_evento: "qnt_evento",
-            realidade: "r.realidade",
-            tipo: "r.tipo"
+            realidade: "realidade",
+            tipo: "tipo"
         };
 
         if (
-            !Object.hasOwn(sortColumns, ordenarPor)
-            || !["ASC", "DESC"].includes(direcao)
+            !Object.hasOwn(sortColumns, ordenarPor) ||
+            !["ASC", "DESC"].includes(direcao)
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid sorting parameters."
             });
-
-            return;
         }
 
-        const sortColumn = sortColumns[ordenarPor];
+        const limit = Number(
+            getString(req.query.limit) ?? 20
+        );
 
-
-        const rawLimit = getString(req.query.limit);
-        const rawOffset = getString(req.query.offset);
-
-        const limit = rawLimit === undefined
-            ? 20
-            : Number(rawLimit);
-        
-        const offset = rawOffset === undefined
-            ? 0
-            : Number(rawOffset);
+        const offset = Number(
+            getString(req.query.offset) ?? 0
+        );
 
         if (
-            !Number.isInteger(limit)
-            || !Number.isInteger(offset)
-            || limit < 1
-            || limit > 100
-            || offset < 0
+            !Number.isInteger(limit) ||
+            !Number.isInteger(offset) ||
+            limit < 1 ||
+            limit > 100 ||
+            offset < 0
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid pagination parameters."
             });
-
-            return;
         }
 
+        const filter: Document = {};
 
-        const values : unknown[] = [];
-        const conditions : string[] = [];
-
-        function addCondition(
-            sql : (placeholder : string) => string,
-            value : unknown
-        ) {
-            values.push(value);
-            conditions.push(sql(`$${values.length}`));
+        if (q) {
+            filter.nome = {
+                $regex: escapeRegex(q),
+                $options: "i"
+            };
         }
 
-        if (q)
-            addCondition(
-                (p) => `r.nome ILIKE ${p}`,
-                `%${q}%`
-            );
+        if (realidade) {
+            filter.realidade = realidade;
+        }
 
-        if (realidade)
-            addCondition(
-                (p) => `r.realidade = ${p}`,
-                realidade
-            );
+        if (tipo) {
+            filter.tipo = tipo;
+        }
 
-        if (tipo)
-            addCondition(
-                (p) => `r.tipo = ${p}`,
-                tipo
-            );
-        
-        const where = conditions.length > 0
-            ? `WHERE ${conditions.join(" AND ")}`
-            : ""
-        ;
+        const sortColumn = sortColumns[ordenarPor]!;
 
-        const filterValues = [...values];
+        const direction: 1 | -1 =
+            direcao === "ASC" ? 1 : -1;
 
+        const sort: Sort = {
+            campoNulo: 1,
+            [sortColumn]: direction,
+            id: 1
+        };
 
-        const count = await pool.query(
-            `
-                SELECT COUNT(*) AS total
-                FROM regiao r
-                ${where}
-            `,
-            filterValues
-        );
+        const collection = db.collection("regiao");
 
+        const total = await collection
+            .countDocuments(filter);
 
-        values.push(limit + 1);
-        const limitPlaceholder = `$${values.length}`;
+        const results = await collection.aggregate([
+            {
+                $match: filter
+            },
+            {
+                $lookup: {
+                    from: "individuoRegiao",
+                    localField: "id",
+                    foreignField: "idRegiao",
+                    as: "individuos"
+                }
+            },
+            {
+                $lookup: {
+                    from: "eventoRegiao",
+                    localField: "id",
+                    foreignField: "idRegiao",
+                    as: "eventos"
+                }
+            },
+            {
+                $addFields: {
+                    qnt_individuo: {
+                        $size: "$individuos"
+                    },
+                    qnt_evento: {
+                        $size: "$eventos"
+                    }
+                }
+            },
+            {
+                $addFields: {
+                    campoNulo: {
+                        $cond: [
+                            {
+                                $eq: [
+                                    {
+                                        $ifNull: [
+                                            `$${sortColumn}`,
+                                            null
+                                        ]
+                                    },
+                                    null
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $sort: sort
+            },
+            {
+                $skip: offset
+            },
+            {
+                $limit: limit + 1
+            },
+            {
+                $project: {
+                    _id: 0,
+                    id: 1,
+                    nome: 1,
+                    realidade: 1,
+                    tipo: 1,
 
-        values.push(offset);
-        const offsetPlaceholder = `$${values.length}`;
+                    url_imagem: {
+                        $ifNull: ["$urlImagem", null]
+                    },
 
+                    qnt_individuo: {
+                        $toString: "$qnt_individuo"
+                    },
 
-        const result = await pool.query(
-            `
-                SELECT
-                    r.id,
-                    r.nome,
-                    r.realidade,
-                    r.tipo,
-                    r.url_imagem,
-                    (
-                        SELECT COUNT(*)
-                        FROM individuo_regiao ir
-                        WHERE ir.id_regiao = r.id
-                    ) AS qnt_individuo,
-                    (
-                        SELECT COUNT(*)
-                        FROM evento_regiao er
-                        WHERE er.id_regiao = r.id
-                    ) AS qnt_evento
-                FROM regiao r
-                ${where}
-                ORDER BY ${sortColumn} ${direcao} NULLS LAST, r.id ASC
-                LIMIT ${limitPlaceholder}
-                OFFSET ${offsetPlaceholder}
-            `,
-            values
-        );
+                    qnt_evento: {
+                        $toString: "$qnt_evento"
+                    }
+                }
+            }
+        ]).toArray();
 
-        const hasMore = result.rows.length > limit;
-        const items = result.rows.slice(0, limit);
-
-
-        res.json({
-            items,
-            total : Number(count.rows[0].total),
+        return res.json({
+            items: results.slice(0, limit),
+            total,
             limit,
             offset,
-            hasMore
+            hasMore: results.length > limit
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// CADASTRO DE REGIÕES
+// ========================================
+
 router.post("/", async (req, res) => {
-    const client = await pool.connect();
+    const {
+        nome,
+        realidade,
+        tipo,
+        url_imagem,
+        eventos,
+        individuos
+    } = req.body ?? {};
+
+    if (
+        typeof nome !== "string" ||
+        !nome.trim() ||
+        typeof realidade !== "string" ||
+        !realidade.trim() ||
+        typeof tipo !== "string" ||
+        !tipo.trim()
+    ) {
+        return res.status(400).json({
+            message: "Missing required fields."
+        });
+    }
+
+    if (
+        url_imagem != null &&
+        typeof url_imagem !== "string"
+    ) {
+        return res.status(400).json({
+            message: "Invalid image URL."
+        });
+    }
+
+    if (
+        !Array.isArray(eventos) ||
+        !Array.isArray(individuos)
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship data."
+        });
+    }
+
+    if (
+        eventos.some(e =>
+            !e ||
+            !Number.isSafeInteger(e.id) ||
+            e.id <= 0
+        ) ||
+        individuos.some(i =>
+            !i ||
+            !Number.isSafeInteger(i.id) ||
+            i.id <= 0
+        )
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship IDs."
+        });
+    }
+
+    const idsEventos = eventos.map(e => e.id);
+    const idsIndividuos = individuos.map(i => i.id);
+
+    if (
+        new Set(idsEventos).size !==
+            idsEventos.length ||
+
+        new Set(idsIndividuos).size !==
+            idsIndividuos.length
+    ) {
+        return res.status(400).json({
+            message: "Duplicate relationships."
+        });
+    }
+
+    const session = mongoClient.startSession();
 
     try {
-        const {
-            nome,
-            realidade,
-            tipo,
-            url_imagem,
+        let idRegiao = 0;
 
-            eventos,
-            individuos
-        } = req.body;
+        await session.withTransaction(async () => {
 
-        if (
-            typeof nome !== "string" || !nome.trim()
-            || typeof realidade !== "string" || !realidade.trim()
-            || typeof tipo !== "string" || !tipo.trim()
-        ) 
-            return res.status(400).json({
-                message: "Missing required fields."
-            });
+            // Validar eventos referenciados.
+            const eventosEncontrados = await db
+                .collection("evento")
+                .countDocuments(
+                    {
+                        id: { $in: idsEventos }
+                    },
+                    { session }
+                );
 
-        if (
-            !Array.isArray(eventos)
-            || !Array.isArray(individuos)
-        )
-            return res.status(400).json({
-                    message: "Invalid relationship data."
-                });
+            if (
+                eventosEncontrados !==
+                idsEventos.length
+            ) {
+                throw new Error(
+                    "INVALID_EVENT_REFERENCE"
+                );
+            }
 
-        await client.query("BEGIN");
+            // Validar indivíduos referenciados.
+            const individuosEncontrados = await db
+                .collection("individuo")
+                .countDocuments(
+                    {
+                        id: { $in: idsIndividuos }
+                    },
+                    { session }
+                );
 
-        const regiaoRes = await client.query(
-            `
-                INSERT INTO regiao (
-                    nome,
-                    realidade,
-                    tipo,
-                    url_imagem
-                )
-                VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4
-                )
-                RETURNING id
-            `,
-            [
-                nome.trim(),
-                realidade.trim(),
-                tipo.trim(),
-                url_imagem || "https://www.svgrepo.com/show/508699/landscape-placeholder.svg"
-            ]
-        );
+            if (
+                individuosEncontrados !==
+                idsIndividuos.length
+            ) {
+                throw new Error(
+                    "INVALID_INDIVIDUAL_REFERENCE"
+                );
+            }
 
-        const idRegiao = regiaoRes.rows[0].id;
-
-        for (const e of eventos) {
-            await client.query(
-                `
-                    INSERT INTO evento_regiao (
-                        id_evento,
-                        id_regiao
-                    )
-                    VALUES ($1, $2)
-                `,
-                [
-                    e.id,
-                    idRegiao
-                ]
+            idRegiao = await nextId(
+                "regiao",
+                session
             );
-        }
 
-        for (const i of individuos) {
-            await client.query(
-                `
-                    INSERT INTO individuo_regiao (
-                        id_regiao,
-                        id_individuo
-                    )
-                    VALUES (
-                        $1,
-                        $2
-                    )
-                `,
-                [
-                    idRegiao,
-                    i.id
-                ]
+            // Cadastrar região.
+            await db.collection("regiao").insertOne(
+                {
+                    id: idRegiao,
+                    nome: nome.trim(),
+                    realidade: realidade.trim(),
+                    tipo: tipo.trim(),
+
+                    urlImagem:
+                        url_imagem ||
+                        "https://www.svgrepo.com/show/508699/landscape-placeholder.svg"
+                },
+                { session }
             );
-        }
 
-        await client.query("COMMIT");
+            // Cadastrar vínculos com eventos.
+            if (eventos.length > 0) {
+                const firstId = await nextId(
+                    "eventoRegiao",
+                    session, eventos.length
+                );
+
+                await db
+                    .collection("eventoRegiao")
+                    .insertMany(
+                        eventos.map((e, index) => ({
+                            id: firstId + index,
+                            idEvento: e.id,
+                            idRegiao
+                        })),
+                        { session }
+                    );
+            }
+
+            // Cadastrar vínculos com indivíduos.
+            if (individuos.length > 0) {
+                const firstId = await nextId(
+                    "individuoRegiao",
+                    session, individuos.length
+                );
+
+                await db
+                    .collection("individuoRegiao")
+                    .insertMany(
+                        individuos.map((i, index) => ({
+                            id: firstId + index,
+                            idIndividuo: i.id,
+                            idRegiao
+                        })),
+                        { session }
+                    );
+            }
+        });
 
         return res.status(201).json({
             id: idRegiao,
             message: "Team created."
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error(error);
-        await client.query("ROLLBACK");
+
+        if (
+            error instanceof Error &&
+            error.message ===
+                "INVALID_EVENT_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced event does not exist."
+            });
+        }
+
+        if (
+            error instanceof Error &&
+            error.message ===
+                "INVALID_INDIVIDUAL_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced individual does not exist."
+            });
+        }
+
+        if (
+            (error as { code?: number }).code === 11000
+        ) {
+            return res.status(409).json({
+                message: "Duplicate record. Please retry."
+            });
+        }
 
         return res.status(500).json({
             message: "Unable to create."
         });
-    }
 
-    finally {
-        client.release();
+    } finally {
+        await session.endSession();
     }
 });
 
+// ========================================
+// FILTROS DE REGIÕES
+// ========================================
+
 router.get("/filtros", async (_req, res) => {
     try {
+        const collection = db.collection("regiao");
+
         const [realidades, tipos] = await Promise.all([
-            pool.query(
-                `
-                    SELECT DISTINCT realidade
-                    FROM regiao
-                    WHERE realidade IS NOT NULL
-                    ORDER BY realidade ASC
-                `
-            ),
-            pool.query(
-                `
-                    SELECT DISTINCT tipo
-                    FROM regiao
-                    WHERE tipo IS NOT NULL
-                    ORDER BY tipo ASC
-                `
-            ),
+            collection.distinct("realidade", {
+                realidade: { $ne: null }
+            }),
+
+            collection.distinct("tipo", {
+                tipo: { $ne: null }
+            })
         ]);
 
-        res.json({
-            realidades: realidades.rows.map((row) => row.realidade),
-            tipos: tipos.rows.map((row) => row.tipo)
+        return res.json({
+            realidades: realidades
+                .filter(value => typeof value === "string")
+                .sort((a, b) =>
+                    a.localeCompare(b, "pt-BR")
+                ),
+
+            tipos: tipos
+                .filter(value => typeof value === "string")
+                .sort((a, b) =>
+                    a.localeCompare(b, "pt-BR")
+                )
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
+    } catch (error) {
+        console.error("Error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// DETALHES DA REGIÃO
+// ========================================
+
 router.get("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = Number(req.params.id);
 
-        const regiao = await pool.query(
-            `
-                SELECT
-                    r.id,
-                    r.nome,
-                    r.realidade,
-                    r.tipo,
-                    r.url_imagem
-                FROM regiao r
-                WHERE r.id = $1
-            `,
-            [id]
-        );
+        if (
+            !Number.isSafeInteger(id) ||
+            id <= 0
+        ) {
+            return res.status(400).json({
+                message: "Invalid ID."
+            });
+        }
 
-        if (regiao.rows.length === 0) {
+        const regiao = await db
+            .collection("regiao")
+            .findOne(
+                { id },
+                {
+                    projection: {
+                        _id: 0
+                    }
+                }
+            );
+
+        if (!regiao) {
             return res.status(404).json({
                 error: "Not found"
             });
         }
 
-        const individuos = await pool.query(
-            `
-                SELECT
-                    ir.id_individuo AS id,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.alinhamento,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo_regiao ir
-                JOIN individuo i ON i.id = ir.id_individuo
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = ir.id_individuo
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                WHERE ir.id_regiao = $1
-                ORDER BY i.nome 
-            `,
-            [id]
-        );
+        // Indivíduos relacionados à região.
+        const individuos = await db
+            .collection("individuoRegiao")
+            .aggregate([
+                {
+                    $match: {
+                        idRegiao: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "individuo",
+                        localField: "idIndividuo",
+                        foreignField: "id",
+                        as: "individuo"
+                    }
+                },
+                {
+                    $unwind: "$individuo"
+                },
+                {
+                    $lookup: {
+                        from: "codinome",
 
-        const eventos = await pool.query(
-            `
-                SELECT
-                    er.id_evento AS id,
-                    e.nome,
-                    e.nivel_ameaca,
-                    e.data_inicio,
-                    e.data_fim
-                FROM evento_regiao er
-                JOIN evento e ON e.id = er.id_evento
-                WHERE er.id_regiao = $1
-                ORDER BY e.nome
-            `,
-            [id]
-        );
+                        let: {
+                            individuoId: "$idIndividuo"
+                        },
 
-        res.json({
-            regiao: regiao.rows[0],
-            individuos: individuos.rows,
-            eventos: eventos.rows
+                        pipeline: [
+                            {
+                                $match: {
+                                    dataFim: null,
+                                    $expr: {
+                                        $eq: [
+                                            "$idIndividuo",
+                                            "$$individuoId"
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $addFields: {
+                                    dataInicioNula: {
+                                        $cond: [
+                                            {
+                                                $eq: [
+                                                    {
+                                                        $ifNull: [
+                                                            "$dataInicio",
+                                                            null
+                                                        ]
+                                                    },
+                                                    null
+                                                ]
+                                            },
+                                            1,
+                                            0
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $sort: {
+                                    dataInicioNula: 1,
+                                    dataInicio: -1,
+                                    id: -1
+                                }
+                            },
+                            {
+                                $limit: 1
+                            },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    codinome: 1
+                                }
+                            }
+                        ],
+
+                        as: "codinomes"
+                    }
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$individuo.id",
+                        nome: "$individuo.nome",
+                        realidade: "$individuo.realidade",
+
+                        nivel_ameaca:
+                            "$individuo.nivelAmeaca",
+
+                        alinhamento:
+                            "$individuo.alinhamento",
+
+                        url_imagem: {
+                            $ifNull: [
+                                "$individuo.urlImagem",
+                                null
+                            ]
+                        },
+
+                        codinome: {
+                            $ifNull: [
+                                {
+                                    $arrayElemAt: [
+                                        "$codinomes.codinome",
+                                        0
+                                    ]
+                                },
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
+
+        // Eventos relacionados à região.
+        const eventos = await db
+            .collection("eventoRegiao")
+            .aggregate([
+                {
+                    $match: {
+                        idRegiao: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "evento",
+                        localField: "idEvento",
+                        foreignField: "id",
+                        as: "evento"
+                    }
+                },
+                {
+                    $unwind: "$evento"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$evento.id",
+                        nome: "$evento.nome",
+
+                        nivel_ameaca: {
+                            $ifNull: [
+                                "$evento.nivelAmeaca",
+                                null
+                            ]
+                        },
+
+                        data_inicio: {
+                            $ifNull: [
+                                "$evento.dataInicio",
+                                null
+                            ]
+                        },
+
+                        data_fim: {
+                            $ifNull: [
+                                "$evento.dataFim",
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
+
+        return res.json({
+            regiao: {
+                id: regiao.id,
+                nome: regiao.nome,
+                realidade: regiao.realidade,
+                tipo: regiao.tipo,
+                url_imagem: regiao.urlImagem ?? null
+            },
+            individuos,
+            eventos
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }

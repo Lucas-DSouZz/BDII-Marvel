@@ -100,7 +100,8 @@ form.add-page section .__body .field input {
         border: var(--interface-border-2);
     }
 
-    form.add-page section .__body .field input.error {
+    form.add-page section .__body .field input.error,
+    form.add-page section .__body .field textarea.error {
         border: var(--border-error);
     }
 
@@ -338,3 +339,7 @@ section.add-warning p a {
     color: var(--text-color-yellow);
     font-weight: bold;
 }
+
+    section.add-warning p a:hover {
+        text-decoration: underline;
+    }

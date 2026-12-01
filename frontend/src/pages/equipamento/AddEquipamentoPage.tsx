@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
@@ -189,7 +190,7 @@ export default function AddEquipamentoPage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/equipamento`, {
+            const rsp = await fetch(`${API_URL}/api/equipamento`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -234,6 +235,7 @@ export default function AddEquipamentoPage() {
                     </p>
                 </section>
             )}
+
 
             <form className="add-page"
                 onSubmit={handleSubmit}
@@ -302,7 +304,7 @@ export default function AddEquipamentoPage() {
                                 onChange={(e) => {
                                     setUrlImagem(e.target.value);
                                 }}
-                                placeholder="Informe a URL da imaegm do equipamento"
+                                placeholder="Informe a URL da imagem do equipamento"
                                 value={urlImagem}
                             />
                         </div>

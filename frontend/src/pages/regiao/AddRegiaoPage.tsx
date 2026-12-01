@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -173,7 +174,7 @@ export default function AddRegiaoPage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/regiao`, {
+            const rsp = await fetch(`${API_URL}/api/regiao`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"

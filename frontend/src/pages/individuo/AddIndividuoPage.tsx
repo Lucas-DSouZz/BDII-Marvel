@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
@@ -702,7 +703,7 @@ export default function AddIndividuoPage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/individuo`, {
+            const rsp = await fetch(`${API_URL}/api/individuo`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -736,7 +737,7 @@ export default function AddIndividuoPage() {
 
                 <h1>INDIVÍDUO :: ADICIONAR</h1>
             </header>
-
+            
             {regioes.length == 0 && (
                 <section className="add-warning">
                     <WarningIcon size={32} weight="bold" />
