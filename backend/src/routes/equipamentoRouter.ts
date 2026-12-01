@@ -1,37 +1,51 @@
+import { escapeRegex } from "../utils.js";
+import { nextId } from "../mongoUtils.js";
+
 import { Router } from "express";
 
+import {
+    type Document,
+    type Sort
+} from "mongodb";
+
 import { getString } from "../utils.js";
-import { pool } from "../db.js";
+import { db, mongoClient } from "../db.js";
 
 const router = Router();
 
+
+
+
+
+// ========================================
+// LISTAGEM DE EQUIPAMENTOS
+// ========================================
+
 router.get("/", async (req, res) => {
     try {
-        const direcao = getString(req.query.direcao) ?? "ASC";
-        const ordenarPor = getString(req.query.ordenarPor) ?? "nome";
+        const direcao =
+            getString(req.query.direcao) ?? "ASC";
+
+        const ordenarPor =
+            getString(req.query.ordenarPor) ?? "nome";
+
         const q = getString(req.query.q);
         const tipo = getString(req.query.tipo);
 
-
-        const sortColumns : Record<string, string> = {
-            nome: "e.nome",
-            origem: "e.origem",
-            tipo: "e.tipo"
+        const sortColumns: Record<string, string> = {
+            nome: "nome",
+            origem: "origem",
+            tipo: "tipo"
         };
 
         if (
-            !Object.hasOwn(sortColumns, ordenarPor)
-            || !["ASC", "DESC"].includes(direcao)
+            !Object.hasOwn(sortColumns, ordenarPor) ||
+            !["ASC", "DESC"].includes(direcao)
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid sorting parameters."
             });
-
-            return;
         }
-
-        const sortColumn = sortColumns[ordenarPor];
-
 
         const rawLimit = getString(req.query.limit);
         const rawOffset = getString(req.query.offset);
@@ -39,328 +53,581 @@ router.get("/", async (req, res) => {
         const limit = rawLimit === undefined
             ? 20
             : Number(rawLimit);
-        
+
         const offset = rawOffset === undefined
             ? 0
             : Number(rawOffset);
 
         if (
-            !Number.isInteger(limit)
-            || !Number.isInteger(offset)
-            || limit < 1
-            || limit > 100
-            || offset < 0
+            !Number.isInteger(limit) ||
+            !Number.isInteger(offset) ||
+            limit < 1 ||
+            limit > 100 ||
+            offset < 0
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid pagination parameters."
             });
-
-            return;
         }
 
+        const filter: Document = {};
 
-        const values : unknown[] = [];
-        const conditions : string[] = [];
-
-        function addCondition(
-            sql : (placeholder : string) => string,
-            value : unknown
-        ) {
-            values.push(value);
-            conditions.push(sql(`$${values.length}`));
+        if (q) {
+            filter.nome = {
+                $regex: escapeRegex(q),
+                $options: "i"
+            };
         }
 
-        if (q)
-            addCondition(
-                (p) => `e.nome ILIKE ${p}`,
-                `%${q}%`
-            );
-        
-        if (tipo)
-            addCondition(
-                (p) => `e.tipo = ${p}`,
-                tipo
-            );
-        
-        const where = conditions.length > 0
-            ? `WHERE ${conditions.join(" AND ")}`
-            : ""
-        ;
+        if (tipo) {
+            filter.tipo = tipo;
+        }
 
-        const filterValues = [...values];
+        const sortColumn = sortColumns[ordenarPor]!;
 
+        const direction: 1 | -1 =
+            direcao === "ASC" ? 1 : -1;
 
-        const count = await pool.query(
-            `
-                SELECT COUNT(*) AS total
-                FROM equipamento e
-                ${where}
-            `,
-            filterValues
-        );
+        const sort: Sort = {
+            campoNulo: 1,
+            [sortColumn]: direction,
+            id: 1
+        };
 
+        const collection = db.collection("equipamento");
 
-        values.push(limit + 1);
-        const limitPlaceholder = `$${values.length}`;
+        const total = await collection
+            .countDocuments(filter);
 
-        values.push(offset);
-        const offsetPlaceholder = `$${values.length}`;
+        const results = await collection.aggregate([
+            {
+                $match: filter
+            },
+            {
+                $addFields: {
+                    campoNulo: {
+                        $cond: [
+                            {
+                                $eq: [
+                                    {
+                                        $ifNull: [
+                                            `$${sortColumn}`,
+                                            null
+                                        ]
+                                    },
+                                    null
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $sort: sort
+            },
+            {
+                $skip: offset
+            },
+            {
+                $limit: limit + 1
+            },
+            {
+                $project: {
+                    _id: 0,
+                    id: 1,
+                    nome: 1,
+                    origem: {
+                        $ifNull: ["$origem", null]
+                    },
+                    tipo: {
+                        $ifNull: ["$tipo", null]
+                    },
+                    url_imagem: {
+                        $ifNull: ["$urlImagem", null]
+                    }
+                }
+            }
+        ]).toArray();
 
+        const hasMore = results.length > limit;
 
-        const result = await pool.query(
-            `
-                SELECT
-                    e.id,
-                    e.nome,
-                    e.origem,
-                    e.tipo,
-                    e.url_imagem
-                FROM equipamento e
-                ${where}
-                ORDER BY ${sortColumn} ${direcao} NULLS LAST, e.id ASC
-                LIMIT ${limitPlaceholder}
-                OFFSET ${offsetPlaceholder}
-            `,
-            values
-        );
+        const items = results.slice(0, limit);
 
-        const hasMore = result.rows.length > limit;
-        const items = result.rows.slice(0, limit);
-
-
-        res.json({
+        return res.json({
             items,
-            total : Number(count.rows[0].total),
+            total,
             limit,
             offset,
             hasMore
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error("Error: ", error);
-        
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// CADASTRO DE EQUIPAMENTOS
+// ========================================
+
 router.post("/", async (req, res) => {
-    const client = await pool.connect();
+    const {
+        nome,
+        tipo,
+        origem,
+        descricao,
+        url_imagem,
+        usuarios,
+        habilidades
+    } = req.body ?? {};
+
+    if (
+        typeof nome !== "string" ||
+        !nome.trim()
+    ) {
+        return res.status(400).json({
+            message: "Missing required fields."
+        });
+    }
+
+    if (
+        typeof tipo !== "string" ||
+        typeof origem !== "string" ||
+        typeof descricao !== "string"
+    ) {
+        return res.status(400).json({
+            message: "Invalid equipment data."
+        });
+    }
+
+    if (
+        url_imagem != null &&
+        typeof url_imagem !== "string"
+    ) {
+        return res.status(400).json({
+            message: "Invalid image URL."
+        });
+    }
+
+    if (
+        !Array.isArray(usuarios) ||
+        !Array.isArray(habilidades)
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship data."
+        });
+    }
+
+    if (
+        usuarios.some(u =>
+            !u ||
+            !Number.isSafeInteger(u.id) ||
+            u.id <= 0
+        ) ||
+        habilidades.some(h =>
+            !h ||
+            !Number.isSafeInteger(h.id) ||
+            h.id <= 0
+        )
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship IDs."
+        });
+    }
+
+    const idsUsuarios = usuarios.map(u => u.id);
+
+    const idsHabilidades = habilidades.map(h => h.id);
+
+    if (
+        new Set(idsUsuarios).size !== idsUsuarios.length ||
+        new Set(idsHabilidades).size !== idsHabilidades.length
+    ) {
+        return res.status(400).json({
+            message: "Duplicate relationships."
+        });
+    }
+
+    const session = mongoClient.startSession();
 
     try {
-        const {
-            nome,
-            tipo,
-            origem,
-            descricao,
-            url_imagem,
+        let idEquipamento = 0;
 
-            usuarios,
-            habilidades
-        } = req.body;
+        await session.withTransaction(async () => {
 
-        if (typeof nome !== "string" || !nome.trim()) 
-            return res.status(400).json({
-                message: "Missing required fields."
-            });
+            // Validar indivíduos referenciados.
+            const usuariosEncontrados = await db
+                .collection("individuo")
+                .countDocuments(
+                    {
+                        id: { $in: idsUsuarios }
+                    },
+                    { session }
+                );
 
-        if (
-            !Array.isArray(usuarios)
-            || !Array.isArray(habilidades)
-        )
-            return res.status(400).json({
-                    message: "Invalid relationship data."
-                });
+            if (
+                usuariosEncontrados !== idsUsuarios.length
+            ) {
+                throw new Error(
+                    "INVALID_USER_REFERENCE"
+                );
+            }
 
-        await client.query("BEGIN");
+            // Validar habilidades referenciadas.
+            const habilidadesEncontradas = await db
+                .collection("habilidade")
+                .countDocuments(
+                    {
+                        id: { $in: idsHabilidades }
+                    },
+                    { session }
+                );
 
-        const equipamentoRes = await client.query(
-            `
-                INSERT INTO equipamento (
-                    nome,
-                    tipo,
-                    origem,
-                    descricao,
-                    url_imagem
-                )
-                VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4,
-                    $5
-                )
-                RETURNING id
-            `,
-            [
-                nome.trim(),
-                tipo.trim(),
-                origem.trim(),
-                descricao.trim(),
-                url_imagem || "https://www.svgrepo.com/show/508699/landscape-placeholder.svg"
-            ]
-        );
+            if (
+                habilidadesEncontradas !==
+                idsHabilidades.length
+            ) {
+                throw new Error(
+                    "INVALID_SKILL_REFERENCE"
+                );
+            }
 
-        const idEquipamento = equipamentoRes.rows[0].id;
-
-        for (const u of usuarios) {
-            await client.query(
-                `
-                    INSERT INTO individuo_equipamento (
-                        id_individuo,
-                        id_equipamento
-                    )
-                    VALUES ($1, $2)
-                `,
-                [
-                    u.id,
-                    idEquipamento
-                ]
+            idEquipamento = await nextId(
+                "equipamento",
+                session
             );
-        }
 
-        for (const h of habilidades) {
-            await client.query(
-                `
-                    INSERT INTO dependencia_equipamento (
-                        id_habilidade,
-                        id_equipamento
-                    )
-                    VALUES (
-                        $1,
-                        $2
-                    )
-                `,
-                [
-                    h.id,
-                    idEquipamento
-                ]
+            // Inserir equipamento.
+            await db.collection("equipamento").insertOne(
+                {
+                    id: idEquipamento,
+                    nome: nome.trim(),
+                    tipo: tipo.trim(),
+                    origem: origem.trim(),
+                    descricao: descricao.trim(),
+                    urlImagem:
+                        url_imagem ||
+                        "https://www.svgrepo.com/show/508699/landscape-placeholder.svg"
+                },
+                { session }
             );
-        }
 
-        await client.query("COMMIT");
+            // Inserir relacionamentos com indivíduos.
+            if (usuarios.length > 0) {
+                const firstId = await nextId(
+                    "individuoEquipamento",
+                    session, usuarios.length
+                );
+
+                await db
+                    .collection("individuoEquipamento")
+                    .insertMany(
+                        usuarios.map((u, index) => ({
+                            id: firstId + index,
+                            idIndividuo: u.id,
+                            idEquipamento
+                        })),
+                        { session }
+                    );
+            }
+
+            // Inserir dependências de habilidades.
+            if (habilidades.length > 0) {
+                const firstId = await nextId(
+                    "dependenciaEquipamento",
+                    session, habilidades.length
+                );
+
+                await db
+                    .collection("dependenciaEquipamento")
+                    .insertMany(
+                        habilidades.map((h, index) => ({
+                            id: firstId + index,
+                            idHabilidade: h.id,
+                            idEquipamento
+                        })),
+                        { session }
+                    );
+            }
+        });
 
         return res.status(201).json({
             id: idEquipamento,
             message: "Equipment created."
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error(error);
-        await client.query("ROLLBACK");
+
+        if (
+            error instanceof Error &&
+            error.message === "INVALID_USER_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced individual does not exist."
+            });
+        }
+
+        if (
+            error instanceof Error &&
+            error.message === "INVALID_SKILL_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced skill does not exist."
+            });
+        }
+
+        if (
+            (error as { code?: number }).code === 11000
+        ) {
+            return res.status(409).json({
+                message: "Duplicate record. Please retry."
+            });
+        }
 
         return res.status(500).json({
             message: "Unable to create."
         });
-    }
 
-    finally {
-        client.release();
+    } finally {
+        await session.endSession();
     }
 });
 
+// ========================================
+// FILTROS DE EQUIPAMENTOS
+// ========================================
+
 router.get("/filtros", async (_req, res) => {
     try {
-        const tipos = await pool.query(
-            `
-                SELECT DISTINCT tipo
-                FROM equipamento
-                WHERE tipo IS NOT NULL
-                ORDER BY tipo ASC
-            `
-        );
+        const tipos = await db
+            .collection("equipamento")
+            .distinct("tipo", {
+                tipo: { $ne: null }
+            });
 
-        res.json({
-            tipos: tipos.rows.map((row) => row.tipo)
+        const tiposOrdenados = tipos
+            .filter(tipo => typeof tipo === "string")
+            .sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+        return res.json({
+            tipos: tiposOrdenados
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error("Error: ", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// DETALHES DO EQUIPAMENTO
+// ========================================
+
 router.get("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = Number(req.params.id);
 
-        const equipamento = await pool.query(
-            `
-                SELECT
-                    e.id,
-                    e.nome,
-                    e.tipo,
-                    e.origem,
-                    e.descricao,
-                    e.url_imagem
-                FROM equipamento e
-                WHERE e.id = $1
-            `,
-            [id]
-        );
+        if (
+            !Number.isSafeInteger(id) ||
+            id <= 0
+        ) {
+            return res.status(400).json({
+                message: "Invalid ID."
+            });
+        }
 
-        if (equipamento.rows.length === 0) {
+        const equipamento = await db
+            .collection("equipamento")
+            .findOne(
+                { id },
+                {
+                    projection: {
+                        _id: 0
+                    }
+                }
+            );
+
+        if (!equipamento) {
             return res.status(404).json({
                 error: "Not found."
             });
         }
 
-        const dependentes = await pool.query(
-            `
-                SELECT
-                    de.id_habilidade AS id,
-                    h.nome,
-                    h.descricao
-                FROM dependencia_equipamento de
-                JOIN habilidade h ON h.id = de.id_habilidade
-                WHERE de.id_equipamento = $1
-            `,
-            [id]
-        );
+        // Habilidades dependentes do equipamento.
+        const dependentes = await db
+            .collection("dependenciaEquipamento")
+            .aggregate([
+                {
+                    $match: {
+                        idEquipamento: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "habilidade",
+                        localField: "idHabilidade",
+                        foreignField: "id",
+                        as: "habilidade"
+                    }
+                },
+                {
+                    $unwind: "$habilidade"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$habilidade.id",
+                        nome: "$habilidade.nome",
+                        descricao: {
+                            $ifNull: [
+                                "$habilidade.descricao",
+                                null
+                            ]
+                        }
+                    }
+                }
+            ]).toArray();
 
-        const donos = await pool.query(
-            `
-                SELECT
-                    ie.id_individuo AS id,
-                    i.nome,
-                    i.realidade,
-                    i.alinhamento,
-                    i.status,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo_equipamento ie
-                JOIN individuo i ON i.id = ie.id_individuo
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = ie.id_individuo
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                WHERE ie.id_equipamento = $1
-            `,
-            [id]
-        );
+        // Indivíduos que possuem o equipamento.
+        const donos = await db
+            .collection("individuoEquipamento")
+            .aggregate([
+                {
+                    $match: {
+                        idEquipamento: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "individuo",
+                        localField: "idIndividuo",
+                        foreignField: "id",
+                        as: "individuo"
+                    }
+                },
+                {
+                    $unwind: "$individuo"
+                },
+                {
+                    $lookup: {
+                        from: "codinome",
 
-        res.json({
-            equipamento: equipamento.rows[0],
-            dependentes: dependentes.rows,
-            donos: donos.rows
+                        let: {
+                            individuoId: "$idIndividuo"
+                        },
+
+                        pipeline: [
+                            {
+                                $match: {
+                                    dataFim: null,
+                                    $expr: {
+                                        $eq: [
+                                            "$idIndividuo",
+                                            "$$individuoId"
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $addFields: {
+                                    dataInicioNula: {
+                                        $cond: [
+                                            {
+                                                $eq: [
+                                                    {
+                                                        $ifNull: [
+                                                            "$dataInicio",
+                                                            null
+                                                        ]
+                                                    },
+                                                    null
+                                                ]
+                                            },
+                                            1,
+                                            0
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $sort: {
+                                    dataInicioNula: 1,
+                                    dataInicio: -1,
+                                    id: -1
+                                }
+                            },
+                            {
+                                $limit: 1
+                            },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    codinome: 1
+                                }
+                            }
+                        ],
+
+                        as: "codinomes"
+                    }
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$individuo.id",
+                        nome: "$individuo.nome",
+                        realidade: "$individuo.realidade",
+                        alinhamento: "$individuo.alinhamento",
+                        status: "$individuo.status",
+
+                        url_imagem: {
+                            $ifNull: [
+                                "$individuo.urlImagem",
+                                null
+                            ]
+                        },
+
+                        codinome: {
+                            $ifNull: [
+                                {
+                                    $arrayElemAt: [
+                                        "$codinomes.codinome",
+                                        0
+                                    ]
+                                },
+                                null
+                            ]
+                        }
+                    }
+                }
+            ]).toArray();
+
+        return res.json({
+            equipamento: {
+                id: equipamento.id,
+                nome: equipamento.nome,
+                tipo: equipamento.tipo ?? null,
+                origem: equipamento.origem ?? null,
+                descricao: equipamento.descricao ?? null,
+                url_imagem: equipamento.urlImagem ?? null
+            },
+            dependentes,
+            donos
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error("Error: ", error);
-        
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }

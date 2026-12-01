@@ -1,419 +1,726 @@
+import { escapeRegex, validOptionalDate, parseDate } from "../utils.js";
+import { nextId } from "../mongoUtils.js";
+
 import { Router } from "express";
 
+import {
+    type Document,
+    type Sort
+} from "mongodb";
+
 import { getString, isValidDate } from "../utils.js";
-import { pool } from "../db.js";
+import { db, mongoClient } from "../db.js";
+
+import {
+    TIPOS_EQUIPE,
+    TIPOS_INFLUENCIA
+} from "../enums.js";
 
 const router = Router();
 
+
+
+
+
+
+
+
+
+// ========================================
+// LISTAGEM DE EQUIPES
+// ========================================
+
 router.get("/", async (req, res) => {
     try {
-        const direcao = getString(req.query.direcao) ?? "ASC";
-        const fundacaoDe = getString(req.query.fundacaoDe);
-        const fundacaoAte = getString(req.query.fundacaoAte);
-        const ordenarPor = getString(req.query.ordenarPor) ?? "nome";
+        const direcao =
+            getString(req.query.direcao) ?? "ASC";
+
+        const fundacaoDe =
+            getString(req.query.fundacaoDe);
+
+        const fundacaoAte =
+            getString(req.query.fundacaoAte);
+
+        const ordenarPor =
+            getString(req.query.ordenarPor) ?? "nome";
+
         const q = getString(req.query.q);
         const tipo = getString(req.query.tipo);
 
-
-        const sortColumns : Record<string, string> = {
-            fundacao: "e.data_fundacao",
-            nome: "e.nome",
+        const sortColumns: Record<string, string> = {
+            fundacao: "dataFundacao",
+            nome: "nome",
             qnt_individuo: "qnt_individuo",
-            tipo: "e.tipo"
+            tipo: "tipoOrdem"
         };
 
         if (
-            !Object.hasOwn(sortColumns, ordenarPor)
-            || !["ASC", "DESC"].includes(direcao)
+            !Object.hasOwn(sortColumns, ordenarPor) ||
+            !["ASC", "DESC"].includes(direcao)
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid sorting parameters."
             });
-
-            return;
         }
 
-        const sortColumn = sortColumns[ordenarPor];
+        const limit = Number(
+            getString(req.query.limit) ?? 20
+        );
 
-
-        const rawLimit = getString(req.query.limit);
-        const rawOffset = getString(req.query.offset);
-
-        const limit = rawLimit === undefined
-            ? 20
-            : Number(rawLimit);
-        
-        const offset = rawOffset === undefined
-            ? 0
-            : Number(rawOffset);
+        const offset = Number(
+            getString(req.query.offset) ?? 0
+        );
 
         if (
-            !Number.isInteger(limit)
-            || !Number.isInteger(offset)
-            || limit < 1
-            || limit > 100
-            || offset < 0
+            !Number.isInteger(limit) ||
+            !Number.isInteger(offset) ||
+            limit < 1 ||
+            limit > 100 ||
+            offset < 0
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid pagination parameters."
             });
-
-            return;
-        }
-
-
-        if (
-            (fundacaoDe && !isValidDate(fundacaoDe))
-            || (fundacaoAte && !isValidDate(fundacaoAte))
-        ) {
-            res.status(400).json({
-                message: "Invalid foundation date parameter."
-            });
         }
 
         if (
-            fundacaoDe && fundacaoAte
-            && fundacaoDe > fundacaoAte
+            (fundacaoDe && !isValidDate(fundacaoDe)) ||
+            (fundacaoAte && !isValidDate(fundacaoAte)) ||
+            (
+                fundacaoDe &&
+                fundacaoAte &&
+                fundacaoDe > fundacaoAte
+            )
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid foundation date parameters."
             });
         }
 
+        const filter: Document = {};
 
-        const values : unknown[] = [];
-        const conditions : string[] = [];
-
-        function addCondition(
-            sql : (placeholder : string) => string,
-            value : unknown
-        ) {
-            values.push(value);
-            conditions.push(sql(`$${values.length}`));
+        if (q) {
+            filter.nome = {
+                $regex: escapeRegex(q),
+                $options: "i"
+            };
         }
 
-        if (q)
-            addCondition(
-                (p) => `e.nome ILIKE ${p}`,
-                `%${q}%`
-            );
+        if (tipo) {
+            filter.tipo = tipo;
+        }
 
-        if (fundacaoDe)
-            addCondition(
-                (p) => `e.data_fundacao >= ${p}::date`,
-                fundacaoDe
-            );
+        if (fundacaoDe || fundacaoAte) {
+            filter.dataFundacao = {};
 
-        if (fundacaoAte)
-            addCondition(
-                (p) => `e.data_fundacao <= ${p}::date`,
-                fundacaoAte
-            );
-        
-        if (tipo)
-            addCondition(
-                (p) => `e.tipo = ${p}`,
-                tipo
-            );
-        
-        const where = conditions.length > 0
-            ? `WHERE ${conditions.join(" AND ")}`
-            : ""
-        ;
+            if (fundacaoDe) {
+                filter.dataFundacao.$gte =
+                    new Date(fundacaoDe);
+            }
 
-        const filterValues = [...values];
+            if (fundacaoAte) {
+                filter.dataFundacao.$lte =
+                    new Date(fundacaoAte);
+            }
+        }
 
+        const sortColumn = sortColumns[ordenarPor]!;
 
-        const count = await pool.query(
-            `
-                SELECT COUNT(*) AS total
-                FROM equipe e
-                ${where}
-            `,
-            filterValues
-        );
+        const direction: 1 | -1 =
+            direcao === "ASC" ? 1 : -1;
 
+        const sort: Sort = {
+            campoNulo: 1,
+            [sortColumn]: direction,
+            id: 1
+        };
 
-        values.push(limit + 1);
-        const limitPlaceholder = `$${values.length}`;
+        const collection = db.collection("equipe");
 
-        values.push(offset);
-        const offsetPlaceholder = `$${values.length}`;
+        const total = await collection
+            .countDocuments(filter);
 
+        const results = await collection.aggregate([
+            {
+                $match: filter
+            },
+            {
+                $lookup: {
+                    from: "individuoEquipe",
+                    localField: "id",
+                    foreignField: "idEquipe",
+                    as: "membros"
+                }
+            },
+            {
+                $addFields: {
+                    qnt_individuo: {
+                        $size: "$membros"
+                    },
+                    tipoOrdem: {
+                        $indexOfArray: [
+                            [...TIPOS_EQUIPE],
+                            "$tipo"
+                        ]
+                    }
+                }
+            },
+            {
+                $addFields: {
+                    campoNulo: {
+                        $cond: [
+                            {
+                                $eq: [
+                                    {
+                                        $ifNull: [
+                                            ordenarPor === "tipo"
+                                                ? "$tipo"
+                                                : `$${sortColumn}`,
+                                            null
+                                        ]
+                                    },
+                                    null
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $sort: sort
+            },
+            {
+                $skip: offset
+            },
+            {
+                $limit: limit + 1
+            },
+            {
+                $project: {
+                    _id: 0,
+                    id: 1,
+                    nome: 1,
+                    tipo: 1,
+                    qnt_individuo: {
+                        $toString: "$qnt_individuo"
+                    }
+                }
+            }
+        ]).toArray();
 
-        const result = await pool.query(
-            `
-                SELECT
-                    e.id,
-                    e.nome,
-                    e.tipo::text AS tipo,
-                    COUNT(ie.id_individuo) as qnt_individuo
-                FROM equipe e
-                LEFT JOIN individuo_equipe ie ON ie.id_equipe = e.id
-                ${where}
-                GROUP BY e.id, e.nome, e.tipo
-                ORDER BY ${sortColumn} ${direcao} NULLS LAST, e.id ASC
-                LIMIT ${limitPlaceholder}
-                OFFSET ${offsetPlaceholder}
-            `,
-            values
-        );
-
-        const hasMore = result.rows.length > limit;
-        const items = result.rows.slice(0, limit);
-
-
-        res.json({
-            items,
-            total : Number(count.rows[0].total),
+        return res.json({
+            items: results.slice(0, limit),
+            total,
             limit,
             offset,
-            hasMore
+            hasMore: results.length > limit
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// CADASTRO DE EQUIPES
+// ========================================
+
 router.post("/", async (req, res) => {
-    const client = await pool.connect();
+    const {
+        nome,
+        tipo,
+        descricao,
+        data_fundacao,
+        membros,
+        coligacoes
+    } = req.body ?? {};
+
+    if (
+        typeof nome !== "string" ||
+        !nome.trim() ||
+        typeof tipo !== "string"
+    ) {
+        return res.status(400).json({
+            message: "Missing required fields."
+        });
+    }
+
+    if (
+        !TIPOS_EQUIPE.some(value => value === tipo)
+    ) {
+        return res.status(400).json({
+            message: "Invalid team type."
+        });
+    }
+
+    if (
+        descricao != null &&
+        typeof descricao !== "string"
+    ) {
+        return res.status(400).json({
+            message: "Invalid description."
+        });
+    }
+
+    if (!validOptionalDate(data_fundacao)) {
+        return res.status(400).json({
+            message: "Invalid foundation date."
+        });
+    }
+
+    if (
+        !Array.isArray(membros) ||
+        !Array.isArray(coligacoes)
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship data."
+        });
+    }
+
+    for (const m of membros) {
+        if (
+            !m ||
+            !Number.isSafeInteger(m.id) ||
+            m.id <= 0 ||
+            typeof m.papel !== "string" ||
+            !m.papel.trim() ||
+            !validOptionalDate(m.data_entrada) ||
+            !validOptionalDate(m.data_saida)
+        ) {
+            return res.status(400).json({
+                message: "Invalid member."
+            });
+        }
+    }
+
+    for (const c of coligacoes) {
+        if (
+            !c ||
+            !Number.isSafeInteger(c.id) ||
+            c.id <= 0 ||
+            !validOptionalDate(c.data_afiliacao) ||
+            (
+                c.nivel_influencia != null &&
+                !TIPOS_INFLUENCIA.some(
+                    value => value === c.nivel_influencia
+                )
+            )
+        ) {
+            return res.status(400).json({
+                message: "Invalid coalition relationship."
+            });
+        }
+    }
+
+    const idsMembros = membros.map(m => m.id);
+
+    const idsColigacoes = coligacoes.map(c => c.id);
+
+    if (
+        new Set(idsMembros).size !== idsMembros.length ||
+        new Set(idsColigacoes).size !== idsColigacoes.length
+    ) {
+        return res.status(400).json({
+            message: "Duplicate relationships."
+        });
+    }
+
+    const session = mongoClient.startSession();
 
     try {
-        const {
-            nome,
-            tipo,
-            descricao,
-            data_fundacao,
+        let idEquipe = 0;
 
-            membros,
-            coligacoes
-        } = req.body;
+        await session.withTransaction(async () => {
 
-        if (
-            typeof nome !== "string" || !nome.trim()
-            || !tipo
-        ) 
-            return res.status(400).json({
-                message: "Missing required fields."
-            });
+            // Verificar indivíduos existentes.
+            const membrosEncontrados = await db
+                .collection("individuo")
+                .countDocuments(
+                    {
+                        id: { $in: idsMembros }
+                    },
+                    { session }
+                );
 
-        if (
-            !Array.isArray(membros)
-            || !Array.isArray(coligacoes)
-        )
-            return res.status(400).json({
-                    message: "Invalid relationship data."
-                });
-
-        await client.query("BEGIN");
-
-        const equipeRes = await client.query(
-            `
-                INSERT INTO equipe (
-                    nome,
-                    tipo,
-                    descricao,
-                    data_fundacao
-                )
-                VALUES (
-                    $1,
-                    $2::tipo_equipe,
-                    $3,
-                    $4
-                )
-                RETURNING id
-            `,
-            [
-                nome.trim(),
-                tipo,
-                descricao,
-                data_fundacao || null
-            ]
-        );
-
-        const idEquipe = equipeRes.rows[0].id;
-
-        for (const m of membros) {
             if (
-                typeof m.papel !== "string"
-                || !m.papel.trim()
-            )
-                throw new Error("Invalid member.");
+                membrosEncontrados !== idsMembros.length
+            ) {
+                throw new Error(
+                    "INVALID_MEMBER_REFERENCE"
+                );
+            }
 
-            await client.query(
-                `
-                    INSERT INTO individuo_equipe (
-                        id_individuo,
-                        id_equipe,
-                        papel,
-                        data_entrada,
-                        data_saida
-                    )
-                    VALUES ($1, $2, $3, $4, $5)
-                `,
-                [
-                    m.id,
-                    idEquipe,
-                    m.papel.trim(),
-                    m.data_entrada || null,
-                    m.data_saida || null
-                ]
+            // Verificar coligações existentes.
+            const coligacoesEncontradas = await db
+                .collection("coligacao")
+                .countDocuments(
+                    {
+                        id: { $in: idsColigacoes }
+                    },
+                    { session }
+                );
+
+            if (
+                coligacoesEncontradas !==
+                idsColigacoes.length
+            ) {
+                throw new Error(
+                    "INVALID_COALITION_REFERENCE"
+                );
+            }
+
+            idEquipe = await nextId(
+                "equipe",
+                session
             );
-        }
 
-        for (const c of coligacoes) {
-            await client.query(
-                `
-                    INSERT INTO equipe_coligacao (
-                        id_equipe,
-                        id_coligacao,
-                        data_afiliacao,
-                        nivel_influencia
-                    )
-                    VALUES (
-                        $1,
-                        $2,
-                        $3,
-                        $4::tipo_influencia
-                    )
-                `,
-                [
-                    idEquipe,
-                    c.id,
-                    c.data_afiliacao || null,
-                    c.nivel_influencia
-                ]
+            // Cadastrar equipe.
+            await db.collection("equipe").insertOne(
+                {
+                    id: idEquipe,
+                    nome: nome.trim(),
+                    tipo,
+                    descricao: descricao ?? null,
+                    dataFundacao:
+                        parseDate(data_fundacao)
+                },
+                { session }
             );
-        }
 
-        await client.query("COMMIT");
+            // Cadastrar os membros.
+            if (membros.length > 0) {
+                const firstId = await nextId(
+                    "individuoEquipe",
+                    session, membros.length
+                );
+
+                await db
+                    .collection("individuoEquipe")
+                    .insertMany(
+                        membros.map((m, index) => ({
+                            id: firstId + index,
+                            idIndividuo: m.id,
+                            idEquipe,
+                            papel: m.papel.trim(),
+                            dataEntrada:
+                                parseDate(m.data_entrada),
+                            dataSaida:
+                                parseDate(m.data_saida)
+                        })),
+                        { session }
+                    );
+            }
+
+            // Cadastrar vínculos com coligações.
+            if (coligacoes.length > 0) {
+                const firstId = await nextId(
+                    "equipeColigacao",
+                    session, coligacoes.length
+                );
+
+                await db
+                    .collection("equipeColigacao")
+                    .insertMany(
+                        coligacoes.map((c, index) => ({
+                            id: firstId + index,
+                            idEquipe,
+                            idColigacao: c.id,
+                            dataAfiliacao:
+                                parseDate(c.data_afiliacao),
+                            nivelInfluencia:
+                                c.nivel_influencia ?? null
+                        })),
+                        { session }
+                    );
+            }
+        });
 
         return res.status(201).json({
             id: idEquipe,
             message: "Team created."
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error(error);
-        await client.query("ROLLBACK");
+
+        if (
+            error instanceof Error &&
+            error.message === "INVALID_MEMBER_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced individual does not exist."
+            });
+        }
+
+        if (
+            error instanceof Error &&
+            error.message === "INVALID_COALITION_REFERENCE"
+        ) {
+            return res.status(400).json({
+                message: "Referenced coalition does not exist."
+            });
+        }
+
+        if (
+            (error as { code?: number }).code === 11000
+        ) {
+            return res.status(409).json({
+                message: "Duplicate record. Please retry."
+            });
+        }
 
         return res.status(500).json({
             message: "Unable to create."
         });
-    }
 
-    finally {
-        client.release();
-    }
-});
-
-router.get("/filtros", async (_req, res) => {
-    try {
-        const tipos = await pool.query(
-            `
-                SELECT unnest(enum_range(NULL::tipo_equipe))::text AS tipo
-            `
-        );
-
-        res.json({
-            tipos: tipos.rows.map((row) => row.tipo)
-        });
-    }
-
-    catch (error) {
-        console.error("Error: ", error);
-
-        res.status(500).json({
-            message: "Unable to query."
-        });
+    } finally {
+        await session.endSession();
     }
 });
+
+// ========================================
+// FILTROS DE EQUIPES
+// ========================================
+
+router.get("/filtros", (_req, res) => {
+    return res.json({
+        tipos: [...TIPOS_EQUIPE]
+    });
+});
+
+// ========================================
+// DETALHES DA EQUIPE
+// ========================================
 
 router.get("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = Number(req.params.id);
 
-        const equipe = await pool.query(
-            `
-                SELECT
-                    e.id,
-                    e.nome,
-                    e.tipo,
-                    e.descricao,
-                    e.data_fundacao
-                FROM equipe e
-                WHERE e.id = $1
-            `,
-            [id]
-        );
+        if (
+            !Number.isSafeInteger(id) ||
+            id <= 0
+        ) {
+            return res.status(400).json({
+                message: "Invalid ID."
+            });
+        }
 
-        if (equipe.rows.length === 0) {
+        const equipe = await db
+            .collection("equipe")
+            .findOne(
+                { id },
+                {
+                    projection: {
+                        _id: 0
+                    }
+                }
+            );
+
+        if (!equipe) {
             return res.status(404).json({
                 error: "Not found."
             });
         }
 
-        const coligacoes = await pool.query(
-            `
-                SELECT
-                    ec.id_coligacao AS id,
-                    ec.data_afiliacao,
-                    ec.nivel_influencia,
-                    c.nome
-                FROM equipe_coligacao ec
-                JOIN coligacao c ON c.id = ec.id_coligacao
-                WHERE ec.id_equipe = $1
-            `,
-            [id]
-        );
+        // Coligações às quais a equipe pertence.
+        const coligacoes = await db
+            .collection("equipeColigacao")
+            .aggregate([
+                {
+                    $match: {
+                        idEquipe: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "coligacao",
+                        localField: "idColigacao",
+                        foreignField: "id",
+                        as: "coligacao"
+                    }
+                },
+                {
+                    $unwind: "$coligacao"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$coligacao.id",
+                        nome: "$coligacao.nome",
 
-        const membros = await pool.query(
-            `
-                SELECT
-                    ie.id_individuo AS id,
-                    ie.papel,
-                    ie.data_entrada,
-                    ie.data_saida,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.status,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo_equipe ie
-                JOIN individuo i ON i.id = ie.id_individuo
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = ie.id_individuo
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                WHERE ie.id_equipe = $1
-                ORDER BY i.nome
-            `,
-            [id]
-        );
+                        data_afiliacao: {
+                            $ifNull: [
+                                "$dataAfiliacao",
+                                null
+                            ]
+                        },
 
-        res.json({
-            equipe: equipe.rows[0],
-            coligacoes: coligacoes.rows,
-            membros: membros.rows
+                        nivel_influencia: {
+                            $ifNull: [
+                                "$nivelInfluencia",
+                                null
+                            ]
+                        }
+                    }
+                }
+            ]).toArray();
+
+        // Membros da equipe.
+        const membros = await db
+            .collection("individuoEquipe")
+            .aggregate([
+                {
+                    $match: {
+                        idEquipe: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "individuo",
+                        localField: "idIndividuo",
+                        foreignField: "id",
+                        as: "individuo"
+                    }
+                },
+                {
+                    $unwind: "$individuo"
+                },
+                {
+                    $lookup: {
+                        from: "codinome",
+
+                        let: {
+                            individuoId: "$idIndividuo"
+                        },
+
+                        pipeline: [
+                            {
+                                $match: {
+                                    dataFim: null,
+                                    $expr: {
+                                        $eq: [
+                                            "$idIndividuo",
+                                            "$$individuoId"
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $addFields: {
+                                    dataInicioNula: {
+                                        $cond: [
+                                            {
+                                                $eq: [
+                                                    {
+                                                        $ifNull: [
+                                                            "$dataInicio",
+                                                            null
+                                                        ]
+                                                    },
+                                                    null
+                                                ]
+                                            },
+                                            1,
+                                            0
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $sort: {
+                                    dataInicioNula: 1,
+                                    dataInicio: -1,
+                                    id: -1
+                                }
+                            },
+                            {
+                                $limit: 1
+                            },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    codinome: 1
+                                }
+                            }
+                        ],
+
+                        as: "codinomes"
+                    }
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$individuo.id",
+                        papel: 1,
+
+                        data_entrada: {
+                            $ifNull: [
+                                "$dataEntrada",
+                                null
+                            ]
+                        },
+
+                        data_saida: {
+                            $ifNull: [
+                                "$dataSaida",
+                                null
+                            ]
+                        },
+
+                        nome: "$individuo.nome",
+                        realidade: "$individuo.realidade",
+                        nivel_ameaca:
+                            "$individuo.nivelAmeaca",
+                        status: "$individuo.status",
+
+                        url_imagem: {
+                            $ifNull: [
+                                "$individuo.urlImagem",
+                                null
+                            ]
+                        },
+
+                        codinome: {
+                            $ifNull: [
+                                {
+                                    $arrayElemAt: [
+                                        "$codinomes.codinome",
+                                        0
+                                    ]
+                                },
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
+
+        return res.json({
+            equipe: {
+                id: equipe.id,
+                nome: equipe.nome,
+                tipo: equipe.tipo,
+                descricao: equipe.descricao ?? null,
+                data_fundacao:
+                    equipe.dataFundacao ?? null
+            },
+            coligacoes,
+            membros
         });
-    }
 
-    catch (error) {
-        console.error("Error: ", error);
-        
-        res.status(500).json({
+    } catch (error) {
+        console.error("Error:", error);
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }

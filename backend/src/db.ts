@@ -1,14 +1,28 @@
+
 import "dotenv/config";
-import pg from "pg";
+import { MongoClient, type Db } from "mongodb";
 
-const { Pool } = pg;
+const mongoUri = process.env.MONGODB_URI;
+const mongoDatabase = process.env.MONGODB_DB;
 
-if (!process.env.DATABASE_URL)
-    throw new Error("DATABASE_URL not defined.");
+if (!mongoUri) {
+    throw new Error("MONGODB_URI not defined.");
+}
 
-export const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: {
-        rejectUnauthorized: false
-    }
-});
+if (!mongoDatabase) {
+    throw new Error("MONGODB_DB not defined.");
+}
+
+export const mongoClient = new MongoClient(mongoUri);
+
+export const db: Db = mongoClient.db(mongoDatabase);
+
+export async function connectMongoDB(): Promise<void> {
+    await mongoClient.connect();
+
+    await db.command({ ping: 1 });
+
+    console.log(
+        `MongoDB conectado: ${db.databaseName}`
+    );
+}

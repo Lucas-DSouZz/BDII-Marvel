@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -148,7 +149,7 @@ export default function AddColigacaoPage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/coligacao`, {
+            const rsp = await fetch(`${API_URL}/api/coligacao`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"

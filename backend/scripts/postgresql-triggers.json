@@ -1,0 +1,16 @@
+[
+  {
+    "schema": "public",
+    "tabela": "equipamento",
+    "trigger": "trg_apagar_habilidade_dependente_equipamento",
+    "definicao": "CREATE TRIGGER trg_apagar_habilidade_dependente_equipamento AFTER DELETE ON public.equipamento FOR EACH ROW EXECUTE FUNCTION apagar_habilidade_dependente_equipamento()",
+    "funcao": "CREATE OR REPLACE FUNCTION public.apagar_habilidade_dependente_equipamento()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    DELETE FROM habilidade\n    WHERE id IN (\n        SELECT id_habilidade\n        FROM dependencia_equipamento\n        WHERE id_equipamento = OLD.id\n    );\n\n    RETURN OLD;\nEND;\n$function$\n"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "trigger": "trg_apagar_habilidade_dependente",
+    "definicao": "CREATE TRIGGER trg_apagar_habilidade_dependente AFTER DELETE ON public.habilidade FOR EACH ROW EXECUTE FUNCTION apagar_habilidade_dependente()",
+    "funcao": "CREATE OR REPLACE FUNCTION public.apagar_habilidade_dependente()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    DELETE FROM habilidade\n    WHERE id IN (\n        SELECT id_hab_dependente\n        FROM dependencia_habilidade\n        WHERE id_hab_requisito = OLD.id\n    );\n\n    RETURN OLD;\nEND;\n$function$\n"
+  }
+]

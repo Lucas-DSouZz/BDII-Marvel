@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
@@ -702,7 +703,7 @@ export default function AddIndividuoPage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/individuo`, {
+            const rsp = await fetch(`${API_URL}/api/individuo`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"

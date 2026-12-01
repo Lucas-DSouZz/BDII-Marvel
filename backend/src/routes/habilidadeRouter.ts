@@ -1,393 +1,629 @@
+import { escapeRegex, validRelationships } from "../utils.js";
+import { validateReferences, insertRelationships } from "../mongoUtils.js";
+import { nextId } from "../mongoUtils.js";
+
 import { Router } from "express";
 
+import {
+    type Document,
+    type Sort
+} from "mongodb";
+
 import { getString } from "../utils.js";
-import { pool } from "../db.js";
+import { db, mongoClient } from "../db.js";
 
 const router = Router();
 
+
+
+
+
+
+
+
+
+
+
+
+// ========================================
+// LISTAGEM DE HABILIDADES
+// ========================================
+
 router.get("/", async (req, res) => {
     try {
-        const direcao = getString(req.query.direcao) ?? "ASC";
-        const ordenarPor = getString(req.query.ordenarPor) ?? "nome";
+        const direcao =
+            getString(req.query.direcao) ?? "ASC";
+
+        const ordenarPor =
+            getString(req.query.ordenarPor) ?? "nome";
+
         const q = getString(req.query.q);
 
-
-        const sortColumns : Record<string, string> = {
-            nome: "h.nome",
-            origem: "h.origem",
+        const sortColumns: Record<string, string> = {
+            nome: "nome",
+            origem: "origem",
             qnt_individuo: "qnt_individuo"
         };
 
         if (
-            !Object.hasOwn(sortColumns, ordenarPor)
-            || !["ASC", "DESC"].includes(direcao)
+            !Object.hasOwn(sortColumns, ordenarPor) ||
+            !["ASC", "DESC"].includes(direcao)
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid sorting parameters."
             });
-
-            return;
         }
 
-        const sortColumn = sortColumns[ordenarPor];
+        const limit = Number(
+            getString(req.query.limit) ?? 20
+        );
 
-
-        const rawLimit = getString(req.query.limit);
-        const rawOffset = getString(req.query.offset);
-
-        const limit = rawLimit === undefined
-            ? 20
-            : Number(rawLimit);
-        
-        const offset = rawOffset === undefined
-            ? 0
-            : Number(rawOffset);
+        const offset = Number(
+            getString(req.query.offset) ?? 0
+        );
 
         if (
-            !Number.isInteger(limit)
-            || !Number.isInteger(offset)
-            || limit < 1
-            || limit > 100
-            || offset < 0
+            !Number.isInteger(limit) ||
+            !Number.isInteger(offset) ||
+            limit < 1 ||
+            limit > 100 ||
+            offset < 0
         ) {
-            res.status(400).json({
+            return res.status(400).json({
                 message: "Invalid pagination parameters."
             });
-
-            return;
         }
 
+        const filter: Document = {};
 
-        const values : unknown[] = [];
-        const conditions : string[] = [];
-
-        function addCondition(
-            sql : (placeholder : string) => string,
-            value : unknown
-        ) {
-            values.push(value);
-            conditions.push(sql(`$${values.length}`));
+        if (q) {
+            filter.nome = {
+                $regex: escapeRegex(q),
+                $options: "i"
+            };
         }
 
-        if (q)
-            addCondition(
-                (p) => `h.nome ILIKE ${p}`,
-                `%${q}%`
-            );
-        
-        const where = conditions.length > 0
-            ? `WHERE ${conditions.join(" AND ")}`
-            : ""
-        ;
+        const sortColumn = sortColumns[ordenarPor]!;
 
-        const filterValues = [...values];
+        const direction: 1 | -1 =
+            direcao === "ASC" ? 1 : -1;
 
+        const sort: Sort = {
+            campoNulo: 1,
+            [sortColumn]: direction,
+            id: 1
+        };
 
-        const count = await pool.query(
-            `
-                SELECT COUNT(*) AS total
-                FROM habilidade h
-                ${where}
-            `,
-            filterValues
-        );
+        const collection = db.collection("habilidade");
 
+        const total = await collection
+            .countDocuments(filter);
 
-        values.push(limit + 1);
-        const limitPlaceholder = `$${values.length}`;
+        const results = await collection.aggregate([
+            {
+                $match: filter
+            },
+            {
+                $lookup: {
+                    from: "individuoHabilidade",
+                    localField: "id",
+                    foreignField: "idHabilidade",
+                    as: "individuos"
+                }
+            },
+            {
+                $addFields: {
+                    qnt_individuo: {
+                        $size: "$individuos"
+                    }
+                }
+            },
+            {
+                $addFields: {
+                    campoNulo: {
+                        $cond: [
+                            {
+                                $eq: [
+                                    {
+                                        $ifNull: [
+                                            `$${sortColumn}`,
+                                            null
+                                        ]
+                                    },
+                                    null
+                                ]
+                            },
+                            1,
+                            0
+                        ]
+                    }
+                }
+            },
+            {
+                $sort: sort
+            },
+            {
+                $skip: offset
+            },
+            {
+                $limit: limit + 1
+            },
+            {
+                $project: {
+                    _id: 0,
+                    id: 1,
+                    nome: 1,
+                    origem: 1,
+                    qnt_individuo: {
+                        $toString: "$qnt_individuo"
+                    }
+                }
+            }
+        ]).toArray();
 
-        values.push(offset);
-        const offsetPlaceholder = `$${values.length}`;
-
-
-        const result = await pool.query(
-            `
-                SELECT
-                    h.id,
-                    h.nome,
-                    h.origem,
-                    COUNT(ih.id_individuo) as qnt_individuo
-                FROM habilidade h
-                LEFT JOIN individuo_habilidade ih ON ih.id_habilidade = h.id
-                ${where}
-                GROUP BY h.id, h.nome, h.origem
-                ORDER BY ${sortColumn} ${direcao} NULLS LAST, h.id ASC
-                LIMIT ${limitPlaceholder}
-                OFFSET ${offsetPlaceholder}
-            `,
-            values
-        );
-
-        const hasMore = result.rows.length > limit;
-        const items = result.rows.slice(0, limit);
-
-
-        res.json({
-            items,
-            total : Number(count.rows[0].total),
+        return res.json({
+            items: results.slice(0, limit),
+            total,
             limit,
             offset,
-            hasMore
+            hasMore: results.length > limit
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error("Error: ", error);
-        
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }
 });
 
+// ========================================
+// CADASTRO DE HABILIDADES
+// ========================================
+
 router.post("/", async (req, res) => {
-    const client = await pool.connect();
+    const {
+        nome,
+        origem,
+        descricao,
+        equipamentos,
+        dependentes,
+        requisitos,
+        usuarios
+    } = req.body ?? {};
+
+    if (
+        typeof nome !== "string" ||
+        !nome.trim() ||
+        typeof origem !== "string" ||
+        !origem.trim()
+    ) {
+        return res.status(400).json({
+            message: "Missing required fields."
+        });
+    }
+
+    if (typeof descricao !== "string") {
+        return res.status(400).json({
+            message: "Invalid description."
+        });
+    }
+
+    if (
+        !validRelationships(equipamentos) ||
+        !validRelationships(dependentes) ||
+        !validRelationships(requisitos) ||
+        !validRelationships(usuarios)
+    ) {
+        return res.status(400).json({
+            message: "Invalid relationship data."
+        });
+    }
+
+    const session = mongoClient.startSession();
 
     try {
-        const {
-            nome,
-            origem,
-            descricao,
+        let idHab = 0;
 
-            equipamentos,
-            dependentes,
-            requisitos,
-            usuarios
-        } = req.body;
+        await session.withTransaction(async () => {
 
-        if (
-            typeof nome !== "string" || !nome.trim()
-            || typeof origem !== "string" || !origem.trim()
-        ) 
-            return res.status(400).json({
-                message: "Missing required fields."
-            });
-
-        if (
-            !Array.isArray(equipamentos)
-            || !Array.isArray(dependentes)
-            || !Array.isArray(requisitos)
-            || !Array.isArray(usuarios)
-        )
-            return res.status(400).json({
-                    message: "Invalid relationship data."
-                });
-
-        await client.query("BEGIN");
-
-        const habRes = await client.query(
-            `
-                INSERT INTO habilidade (
-                    nome,
-                    origem,
-                    descricao
-                )
-                VALUES (
-                    $1,
-                    $2,
-                    $3
-                )
-                RETURNING id
-            `,
-            [
-                nome.trim(),
-                origem.trim(),
-                descricao.trim(),
-            ]
-        );
-
-        const idHab = habRes.rows[0].id;
-
-        for (const e of equipamentos) {
-            await client.query(
-                `
-                    INSERT INTO dependencia_equipamento (
-                        id_habilidade,
-                        id_equipamento
-                    )
-                    VALUES ($1, $2)
-                `,
-                [
-                    idHab,
-                    e.id
-                ]
+            // Validar equipamentos existentes.
+            await validateReferences(
+                "equipamento",
+                equipamentos.map(e => e.id),
+                session
             );
-        }
 
-        for (const d of dependentes) {
-            await client.query(
-                `
-                    INSERT INTO dependencia_habilidade (
-                        id_hab_dependente,
-                        id_hab_requisito
-                    )
-                    VALUES ($1, $2)
-                `,
+            // Validar habilidades existentes.
+            await validateReferences(
+                "habilidade",
                 [
-                    d.id,
-                    idHab
-                ]
+                    ...dependentes.map(d => d.id),
+                    ...requisitos.map(r => r.id)
+                ],
+                session
             );
-        }
 
-        for (const r of requisitos) {
-            await client.query(
-                `
-                    INSERT INTO dependencia_habilidade (
-                        id_hab_dependente,
-                        id_hab_requisito
-                    )
-                    VALUES ($1, $2)
-                `,
+            // Validar indivíduos existentes.
+            await validateReferences(
+                "individuo",
+                usuarios.map(u => u.id),
+                session
+            );
+
+            // Gerar ID da nova habilidade.
+            idHab = await nextId(
+                "habilidade",
+                session
+            );
+
+            // Inserir a habilidade.
+            await db.collection("habilidade").insertOne(
+                {
+                    id: idHab,
+                    nome: nome.trim(),
+                    origem: origem.trim(),
+                    descricao: descricao.trim()
+                },
+                { session }
+            );
+
+            // Equipamentos dos quais a habilidade depende.
+            await insertRelationships(
+                "dependenciaEquipamento",
+                equipamentos.map(e => ({
+                    idHabilidade: idHab,
+                    idEquipamento: e.id
+                })),
+                session
+            );
+
+            // Habilidades dependentes e requisitos.
+            await insertRelationships(
+                "dependenciaHabilidade",
                 [
-                    idHab,
-                    r.id
-                ]
-            );
-        }
+                    ...dependentes.map(d => ({
+                        idHabDependente: d.id,
+                        idHabRequisito: idHab
+                    })),
 
-        for (const u of usuarios) {
-            await client.query(
-                `
-                    INSERT INTO individuo_habilidade (
-                        id_individuo,
-                        id_habilidade
-                    )
-                    VALUES ($1, $2)
-                `,
-                [
-                    u.id,
-                    idHab
-                ]
+                    ...requisitos.map(r => ({
+                        idHabDependente: idHab,
+                        idHabRequisito: r.id
+                    }))
+                ],
+                session
             );
-        }
 
-        await client.query("COMMIT");
+            // Indivíduos que possuem a habilidade.
+            await insertRelationships(
+                "individuoHabilidade",
+                usuarios.map(u => ({
+                    idIndividuo: u.id,
+                    idHabilidade: idHab
+                })),
+                session
+            );
+        });
 
         return res.status(201).json({
             id: idHab,
             message: "Team created."
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error(error);
-        await client.query("ROLLBACK");
+
+        if (
+            error instanceof Error &&
+            error.message.startsWith(
+                "INVALID_REFERENCE:"
+            )
+        ) {
+            return res.status(400).json({
+                message: "Referenced record does not exist."
+            });
+        }
+
+        if (
+            (error as { code?: number }).code === 11000
+        ) {
+            return res.status(409).json({
+                message: "Duplicate record. Please retry."
+            });
+        }
 
         return res.status(500).json({
             message: "Unable to create."
         });
-    }
 
-    finally {
-        client.release();
+    } finally {
+        await session.endSession();
     }
 });
 
+// ========================================
+// DETALHES DA HABILIDADE
+// ========================================
+
 router.get("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = Number(req.params.id);
 
-        const habilidade = await pool.query(
-            `
-                SELECT
-                    h.id,
-                    h.nome,
-                    h.origem,
-                    h.descricao
-                FROM habilidade h
-                WHERE h.id = $1
-            `,
-            [id]
-        );
+        if (
+            !Number.isSafeInteger(id) ||
+            id <= 0
+        ) {
+            return res.status(400).json({
+                message: "Invalid ID."
+            });
+        }
 
-        if (habilidade.rows.length === 0) {
+        const habilidade = await db
+            .collection("habilidade")
+            .findOne(
+                { id },
+                {
+                    projection: {
+                        _id: 0,
+                        id: 1,
+                        nome: 1,
+                        origem: 1,
+                        descricao: 1
+                    }
+                }
+            );
+
+        if (!habilidade) {
             return res.status(404).json({
                 error: "Not found"
             });
         }
 
-        const equips = await pool.query(
-            `
-                SELECT
-                    de.id_equipamento AS id,
-                    e.nome,
-                    e.tipo,
-                    e.url_imagem
-                FROM dependencia_equipamento de
-                JOIN equipamento e ON e.id = de.id_equipamento
-                WHERE de.id_habilidade = $1
-                ORDER BY e.nome 
-            `,
-            [id]
-        );
+        // Equipamentos necessários.
+        const equips = await db
+            .collection("dependenciaEquipamento")
+            .aggregate([
+                {
+                    $match: {
+                        idHabilidade: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "equipamento",
+                        localField: "idEquipamento",
+                        foreignField: "id",
+                        as: "equipamento"
+                    }
+                },
+                {
+                    $unwind: "$equipamento"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$equipamento.id",
+                        nome: "$equipamento.nome",
+                        tipo: {
+                            $ifNull: [
+                                "$equipamento.tipo",
+                                null
+                            ]
+                        },
+                        url_imagem: {
+                            $ifNull: [
+                                "$equipamento.urlImagem",
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
 
-        const habs_dependentes = await pool.query(
-            `
-                SELECT
-                    dh.id_hab_dependente AS id,
-                    h.nome,
-                    h.origem
-                FROM dependencia_habilidade dh
-                JOIN habilidade h ON h.id = dh.id_hab_dependente
-                WHERE dh.id_hab_requisito = $1
-                ORDER BY h.nome
-            `,
-            [id]
-        );
+        // Habilidades que dependem desta.
+        const habs_dependentes = await db
+            .collection("dependenciaHabilidade")
+            .aggregate([
+                {
+                    $match: {
+                        idHabRequisito: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "habilidade",
+                        localField: "idHabDependente",
+                        foreignField: "id",
+                        as: "habilidade"
+                    }
+                },
+                {
+                    $unwind: "$habilidade"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$habilidade.id",
+                        nome: "$habilidade.nome",
+                        origem: "$habilidade.origem"
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
 
-        const habs_requisitos = await pool.query(
-            `
-                SELECT
-                    dh.id_hab_requisito AS id,
-                    h.nome,
-                    h.origem
-                FROM dependencia_habilidade dh
-                JOIN habilidade h ON h.id = dh.id_hab_requisito
-                WHERE dh.id_hab_dependente = $1
-                ORDER BY h.nome
-            `,
-            [id]
-        );
+        // Habilidades necessárias para esta.
+        const habs_requisitos = await db
+            .collection("dependenciaHabilidade")
+            .aggregate([
+                {
+                    $match: {
+                        idHabDependente: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "habilidade",
+                        localField: "idHabRequisito",
+                        foreignField: "id",
+                        as: "habilidade"
+                    }
+                },
+                {
+                    $unwind: "$habilidade"
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$habilidade.id",
+                        nome: "$habilidade.nome",
+                        origem: "$habilidade.origem"
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
 
-        const usuarios = await pool.query(
-            `
-                SELECT
-                    ih.id_individuo AS id,
-                    i.nome,
-                    i.realidade,
-                    i.nivel_ameaca,
-                    i.url_imagem,
-                    c.codinome
-                FROM individuo_habilidade ih
-                JOIN individuo i ON i.id = ih.id_individuo
-                LEFT JOIN LATERAL (
-                    SELECT codinome
-                    FROM codinome
-                    WHERE id_individuo = ih.id_individuo
-                        AND data_fim IS NULL
-                    ORDER BY data_inicio DESC NULLS LAST, id DESC
-                    LIMIT 1
-                ) c ON true
-                WHERE ih.id_habilidade = $1
-                ORDER BY i.nome
-            `,
-            [id]
-        );
+        // Indivíduos que possuem esta habilidade.
+        const usuarios = await db
+            .collection("individuoHabilidade")
+            .aggregate([
+                {
+                    $match: {
+                        idHabilidade: id
+                    }
+                },
+                {
+                    $lookup: {
+                        from: "individuo",
+                        localField: "idIndividuo",
+                        foreignField: "id",
+                        as: "individuo"
+                    }
+                },
+                {
+                    $unwind: "$individuo"
+                },
+                {
+                    $lookup: {
+                        from: "codinome",
 
-        res.json({
-            habilidade: habilidade.rows[0],
-            equips: equips.rows,
-            habs_dependentes: habs_dependentes.rows,
-            habs_requisitos: habs_requisitos.rows,
-            usuarios: usuarios.rows
+                        let: {
+                            individuoId: "$idIndividuo"
+                        },
+
+                        pipeline: [
+                            {
+                                $match: {
+                                    dataFim: null,
+                                    $expr: {
+                                        $eq: [
+                                            "$idIndividuo",
+                                            "$$individuoId"
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $addFields: {
+                                    dataInicioNula: {
+                                        $cond: [
+                                            {
+                                                $eq: [
+                                                    {
+                                                        $ifNull: [
+                                                            "$dataInicio",
+                                                            null
+                                                        ]
+                                                    },
+                                                    null
+                                                ]
+                                            },
+                                            1,
+                                            0
+                                        ]
+                                    }
+                                }
+                            },
+                            {
+                                $sort: {
+                                    dataInicioNula: 1,
+                                    dataInicio: -1,
+                                    id: -1
+                                }
+                            },
+                            {
+                                $limit: 1
+                            },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    codinome: 1
+                                }
+                            }
+                        ],
+
+                        as: "codinomes"
+                    }
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        id: "$individuo.id",
+                        nome: "$individuo.nome",
+                        realidade: "$individuo.realidade",
+                        nivel_ameaca:
+                            "$individuo.nivelAmeaca",
+
+                        url_imagem: {
+                            $ifNull: [
+                                "$individuo.urlImagem",
+                                null
+                            ]
+                        },
+
+                        codinome: {
+                            $ifNull: [
+                                {
+                                    $arrayElemAt: [
+                                        "$codinomes.codinome",
+                                        0
+                                    ]
+                                },
+                                null
+                            ]
+                        }
+                    }
+                },
+                {
+                    $sort: { nome: 1 }
+                }
+            ]).toArray();
+
+        return res.json({
+            habilidade: {
+                id: habilidade.id,
+                nome: habilidade.nome,
+                origem: habilidade.origem,
+                descricao: habilidade.descricao ?? null
+            },
+            equips,
+            habs_dependentes,
+            habs_requisitos,
+            usuarios
         });
-    }
 
-    catch (error) {
+    } catch (error) {
         console.error("Error: ", error);
-        
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Unable to query."
         });
     }

@@ -1,3 +1,16 @@
 node_modules/
 dist/
+
+# Environment variables
 .env
+.env.*
+!.env.example
+
+# Refactoring backups
+route-backups/
+
+# Temporary migration scripts
+scripts/cleanup-frontend-tests.ts
+scripts/cleanup-test-data.ts
+scripts/refactor-helpers.ts
+scripts/refactor-routes.ts

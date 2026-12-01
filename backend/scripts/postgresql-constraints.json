@@ -1,0 +1,1136 @@
+[
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "fk_individuo1",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo1) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "fk_individuo2",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo2) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "aliados_id_individuo1_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo1"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "aliados_id_individuo2_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo2"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "aliados_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "aliados_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "aliados",
+    "nome": "unique_aliados",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_individuo1, id_individuo2)"
+  },
+  {
+    "schema": "public",
+    "tabela": "alienigena",
+    "nome": "fk_individuo_alienigena",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "alienigena",
+    "nome": "alienigena_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "alienigena",
+    "nome": "alienigena_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "alienigena",
+    "nome": "alienigena_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "fk_codinome_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "codinome_codinome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL codinome"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "codinome_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "codinome_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "codinome_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "codinome",
+    "nome": "unique_codinome",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_individuo, codinome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "coligacao",
+    "nome": "coligacao_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "coligacao",
+    "nome": "coligacao_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "coligacao",
+    "nome": "coligacao_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "coligacao",
+    "nome": "unique_coligacao",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "check_coligacoes_diferentes",
+    "tipo": "CHECK",
+    "definicao": "CHECK ((id_coligacao1 <> id_coligacao2))"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "fk_declara_guerra_coligacao1",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_coligacao1) REFERENCES coligacao(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "fk_declara_guerra_coligacao2",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_coligacao2) REFERENCES coligacao(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "declara_guerra_id_coligacao1_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_coligacao1"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "declara_guerra_id_coligacao2_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_coligacao2"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "declara_guerra_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "declara_guerra_motivo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL motivo"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "declara_guerra_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "declara_guerra",
+    "nome": "unique_declara_guerra",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_coligacao1, id_coligacao2)"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "fk_equipamento",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_equipamento) REFERENCES equipamento(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "fk_habilidade",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_habilidade) REFERENCES habilidade(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "dependencia_equipamento_id_equipamento_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_equipamento"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "dependencia_equipamento_id_habilidade_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_habilidade"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "dependencia_equipamento_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "dependencia_equipamento_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_equipamento",
+    "nome": "unique_dependencia_equipamento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_habilidade, id_equipamento)"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "fk_dependente",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_hab_dependente) REFERENCES habilidade(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "fk_requisito",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_hab_requisito) REFERENCES habilidade(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "dependencia_habilidade_id_hab_dependente_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_hab_dependente"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "dependencia_habilidade_id_hab_requisito_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_hab_requisito"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "dependencia_habilidade_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "dependencia_habilidade_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "dependencia_habilidade",
+    "nome": "unique_dependencia_habilidade",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_hab_dependente, id_hab_requisito)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipamento",
+    "nome": "equipamento_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipamento",
+    "nome": "equipamento_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipamento",
+    "nome": "equipamento_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipamento",
+    "nome": "unique_equipamento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe",
+    "nome": "equipe_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe",
+    "nome": "equipe_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe",
+    "nome": "equipe_tipo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL tipo"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe",
+    "nome": "equipe_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe",
+    "nome": "unique_equipe",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "fk_equipe_coligacao_coligacao",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_coligacao) REFERENCES coligacao(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "fk_equipe_coligacao_equipe",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_equipe) REFERENCES equipe(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "equipe_coligacao_id_coligacao_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_coligacao"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "equipe_coligacao_id_equipe_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_equipe"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "equipe_coligacao_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "equipe_coligacao_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "equipe_coligacao",
+    "nome": "unique_equipe_coligacao",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_equipe, id_coligacao)"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "evento_descricao_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL descricao"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "evento_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "evento_nivel_ameaca_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nivel_ameaca"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "evento_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "evento_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento",
+    "nome": "unique_evento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "fk_evento_regiao_evento",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_evento) REFERENCES evento(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "fk_evento_regiao_regiao",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_regiao) REFERENCES regiao(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "evento_regiao_id_evento_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_evento"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "evento_regiao_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "evento_regiao_id_regiao_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_regiao"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "evento_regiao_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "evento_regiao",
+    "nome": "unique_evento_regiao",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_evento, id_regiao)"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "fk_guerra_declaracao",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_declaracao) REFERENCES declara_guerra(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "fk_guerra_evento",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_evento_correspondente) REFERENCES evento(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "guerra_id_declaracao_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_declaracao"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "guerra_id_evento_correspondente_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_evento_correspondente"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "guerra_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "guerra_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "guerra_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "unique_guerra_evento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_evento_correspondente)"
+  },
+  {
+    "schema": "public",
+    "tabela": "guerra",
+    "nome": "unique_guerra_nome",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome)"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "nome": "habilidade_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "nome": "habilidade_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "nome": "habilidade_origem_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL origem"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "nome": "habilidade_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "habilidade",
+    "nome": "unique_habilidade",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome, origem)"
+  },
+  {
+    "schema": "public",
+    "tabela": "humano",
+    "nome": "fk_individuo_humano",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "humano",
+    "nome": "humano_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "humano",
+    "nome": "humano_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "humano",
+    "nome": "humano_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_alienigena_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL alienigena"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_alinhamento_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL alinhamento"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_humano_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL humano"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_mutante_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL mutante"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_nivel_ameaca_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nivel_ameaca"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_realidade_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL realidade"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_sintetico_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL sintetico"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_status_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL status"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "individuo_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo",
+    "nome": "unique_individuo",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome, realidade)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "fk_equipamento",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_equipamento) REFERENCES equipamento(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "fk_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "individuo_equipamento_id_equipamento_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_equipamento"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "individuo_equipamento_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "individuo_equipamento_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "individuo_equipamento_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipamento",
+    "nome": "unique_individuo_equipamento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_individuo, id_equipamento)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "fk_individuo_equipe_equipe",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_equipe) REFERENCES equipe(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "fk_individuo_equipe_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "individuo_equipe_id_equipe_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_equipe"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "individuo_equipe_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "individuo_equipe_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "individuo_equipe_papel_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL papel"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "individuo_equipe_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_equipe",
+    "nome": "unique_individuo_equipe",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_equipe, id_individuo)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "fk_individuo_evento_evento",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_evento) REFERENCES evento(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "fk_individuo_evento_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_id_evento_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_evento"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_papel_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL papel"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_resultado_individual_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL resultado_individual"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "individuo_evento_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_evento",
+    "nome": "unique_individuo_evento",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_evento, id_individuo)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "fk_habilidade",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_habilidade) REFERENCES habilidade(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "fk_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "individuo_habilidade_id_habilidade_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_habilidade"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "individuo_habilidade_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "individuo_habilidade_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "individuo_habilidade_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_habilidade",
+    "nome": "unique_individuo_habilidade",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_individuo, id_habilidade)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "fk_individuo_regiao_individuo",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "fk_individuo_regiao_regiao",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_regiao) REFERENCES regiao(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "individuo_regiao_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "individuo_regiao_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "individuo_regiao_id_regiao_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_regiao"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "individuo_regiao_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "individuo_regiao",
+    "nome": "unique_individuo_regiao",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_regiao, id_individuo)"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "fk_individuo1",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo1) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "fk_individuo2",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo2) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "inimigos_id_individuo1_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo1"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "inimigos_id_individuo2_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo2"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "inimigos_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "inimigos_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "inimigos",
+    "nome": "unique_inimigos",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (id_individuo1, id_individuo2)"
+  },
+  {
+    "schema": "public",
+    "tabela": "mutante",
+    "nome": "fk_individuo_mutante",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "mutante",
+    "nome": "mutante_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "mutante",
+    "nome": "mutante_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "mutante",
+    "nome": "mutante_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "regiao_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "regiao_nome_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL nome"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "regiao_realidade_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL realidade"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "regiao_tipo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL tipo"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "regiao_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  },
+  {
+    "schema": "public",
+    "tabela": "regiao",
+    "nome": "unique_regiao",
+    "tipo": "UNIQUE",
+    "definicao": "UNIQUE (nome, realidade)"
+  },
+  {
+    "schema": "public",
+    "tabela": "sintetico",
+    "nome": "fk_individuo_sintetico",
+    "tipo": "FOREIGN KEY",
+    "definicao": "FOREIGN KEY (id_individuo) REFERENCES individuo(id) ON DELETE CASCADE"
+  },
+  {
+    "schema": "public",
+    "tabela": "sintetico",
+    "nome": "sintetico_id_individuo_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id_individuo"
+  },
+  {
+    "schema": "public",
+    "tabela": "sintetico",
+    "nome": "sintetico_id_not_null",
+    "tipo": "n",
+    "definicao": "NOT NULL id"
+  },
+  {
+    "schema": "public",
+    "tabela": "sintetico",
+    "nome": "sintetico_pkey",
+    "tipo": "PRIMARY KEY",
+    "definicao": "PRIMARY KEY (id)"
+  }
+]

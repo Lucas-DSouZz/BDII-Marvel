@@ -1,5 +1,8 @@
+
 import express from "express";
 import cors from "cors";
+
+import { connectMongoDB } from "./db.js";
 
 import coligacaoRouter from "./routes/coligacaoRouter.js";
 import equipamentoRouter from "./routes/equipamentoRouter.js";
@@ -24,6 +27,22 @@ app.use("/api/regiao", regiaoRouter);
 
 const port = Number(process.env.PORT) || 1629;
 
-app.listen(port, "0.0.0.0", () => {
-    console.log(`API running. Port: ${port}`);
-});
+async function startServer() {
+    try {
+        await connectMongoDB();
+
+        app.listen(port, "0.0.0.0", () => {
+            console.log(`API running. Port: ${port}`);
+        });
+
+    } catch (error) {
+        console.error(
+            "Erro ao inicializar o servidor:",
+            error
+        );
+
+        process.exit(1);
+    }
+}
+
+startServer();

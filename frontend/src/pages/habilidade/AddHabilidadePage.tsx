@@ -1,3 +1,4 @@
+import { API_URL } from "../../services/apiServices";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -345,7 +346,7 @@ export default function AddHabilidadePage() {
         };
 
         try {
-            const rsp = await fetch(`https://bdii-marvel.onrender.com/api/habilidade`, {
+            const rsp = await fetch(`${API_URL}/api/habilidade`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
