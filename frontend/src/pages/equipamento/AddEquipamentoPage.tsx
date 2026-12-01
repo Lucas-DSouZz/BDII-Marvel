@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 
 import type { IndividuosResponse } from "../../types/individuoTypes";
 import { getIndividuos } from "../../services/individuoService";
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
-import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import type { HabilidadesResponse } from "../../types/habilidadeTypes";
 import { getHabilidades } from "../../services/habilidadeService";
 
@@ -223,6 +223,17 @@ export default function AddEquipamentoPage() {
 
                 <h1>EQUIPAMENTO :: ADICIONAR</h1>
             </header>
+
+            {usuarios.length == 0 && (
+                <section className="add-warning">
+                    <WarningIcon size={32} weight="bold" />
+
+                    <p>
+                        Para cadastrar um equipamento, seus usuários devem estar cadastrados.
+                        Se não estiverem, <NavLink to="/individuo/adicionar">cadastre os usuários</NavLink> antes de continuar.
+                    </p>
+                </section>
+            )}
 
             <form className="add-page"
                 onSubmit={handleSubmit}

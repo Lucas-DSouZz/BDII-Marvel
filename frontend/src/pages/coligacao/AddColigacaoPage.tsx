@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
-import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 
 import { getEquipes } from "../../services/equipeService";
 
@@ -182,6 +182,17 @@ export default function AddColigacaoPage() {
 
                 <h1>COLIGAÇÃO :: ADICIONAR</h1>
             </header>
+
+            {equipes.length == 0 && (
+                <section className="add-warning">
+                    <WarningIcon size={32} weight="bold" />
+
+                    <p>
+                        Para cadastrar uma coligação, suas equipes devem estar cadastradas.
+                        Se não estiverem, <NavLink to="/equipe/adicionar">cadastre as equipes</NavLink> antes de continuar.
+                    </p>
+                </section>
+            )}
 
             <form className="add-page"
                 onSubmit={handleSubmit}

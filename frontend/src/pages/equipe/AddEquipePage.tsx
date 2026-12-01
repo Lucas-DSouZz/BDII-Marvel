@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 
 import type { IndividuosResponse } from "../../types/individuoTypes";
 import type { ColigacoesResponse } from "../../types/coligacaoTypes";
 import { getIndividuos } from "../../services/individuoService";
 import { getColigacoes } from "../../services/coligacaoServices";
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
-import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 
 export default function AddEquipePage() {
     const navigate = useNavigate();
@@ -292,6 +292,17 @@ export default function AddEquipePage() {
 
                 <h1>EQUIPE :: ADICIONAR</h1>
             </header>
+
+            {membros.length == 0 && (
+                <section className="add-warning">
+                    <WarningIcon size={32} weight="bold" />
+
+                    <p>
+                        Para cadastrar uma equipe, seus membros devem estar cadastrados.
+                        Se não estiverem, <NavLink to="/individuo/adicionar">cadastre os membros</NavLink> antes de continuar.
+                    </p>
+                </section>
+            )}
 
             <form className="add-page"
                 onSubmit={handleSubmit}

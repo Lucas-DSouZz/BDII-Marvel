@@ -314,3 +314,27 @@ div.add-page section .__body .auxx img {
     width: 48px;
 }
 
+section.add-warning {
+    align-items: center;
+    background-color: var(--bg-warning-color);
+    border: 1px solid var(--shy-warning-color);
+    border-left: 4px solid var(--warning-color);
+    border-radius: 6px;
+    color: var(--warning-color);
+    display: flex;
+    flex-direction: row;
+    gap: 16px;
+    padding: 12px;
+    width: 640px;
+}
+
+section.add-warning p {
+    color: var(--text-color-1);
+    font-family: var(--font-ss);
+    font-size: 14px;
+}
+
+section.add-warning p a {
+    color: var(--text-color-yellow);
+    font-weight: bold;
+}

@@ -27,6 +27,10 @@
     --error-color: #CA403D;
     --border-error: 1px solid #CA403D;
 
+    --warning-color: #ECA234;
+    --shy-warning-color: #614721;
+    --bg-warning-color: #ECA23415;
+
     --tran-1: all ease 0.25s;
 }
 

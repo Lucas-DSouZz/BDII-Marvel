@@ -1,4 +1,4 @@
-import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretLeftIcon, CaretUpIcon, CircleNotchIcon, PlusIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 
 import { CustomButton, NLButton } from "../../components/Buttons/Buttons";
 import "../../components/AddPage/AddPage.css";
@@ -18,7 +18,7 @@ import type { EquipesResponse } from "../../types/equipeTypes";
 import type { RegioesResponse } from "../../types/regiaoTypes";
 import type { EventosResponse } from "../../types/eventoTypes";
 import type { IndividuosResponse } from "../../types/individuoTypes";
-import { useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 
 export default function AddIndividuoPage() {
     const navigate = useNavigate();
@@ -736,6 +736,17 @@ export default function AddIndividuoPage() {
 
                 <h1>INDIVÍDUO :: ADICIONAR</h1>
             </header>
+
+            {regioes.length == 0 && (
+                <section className="add-warning">
+                    <WarningIcon size={32} weight="bold" />
+
+                    <p>
+                        Para cadastrar um indivíduo, suas regiões devem estar cadastradas.
+                        Se não estiverem, <NavLink to="/regiao/adicionar">cadastre as regiões</NavLink> antes de continuar.
+                    </p>
+                </section>
+            )}
 
             <form className="add-page"
                 onSubmit={handleSubmit}
